@@ -1,0 +1,147 @@
+{
+    "task": [
+        {
+            "name": "日常-模拟-超时空流域",
+            "label": "模拟-超时空流域",
+            // "icon": "./resource/image/图标/任务图标/模拟.png",
+            "default_check": false,
+            "group": [
+                "日常"
+            ],
+            "entry": "日常-模拟-超时空流域-任务开始层",
+            "description": "自动深渊,作者练度过低导致第八关没肘赢所以可能会有bug,请及时反馈",
+            "option": [
+                "日常-模拟-超时空流域-增益-左侧选择",
+                "日常-模拟-超时空流域-增益-右侧选择"
+            ]
+        }
+    ],
+    "option": {
+        "日常-模拟-超时空流域-增益-左侧选择": {
+            "label": "左侧增益选择",
+            "description": "左侧增益槽位出现该类型卡牌时优先选择",
+            "type": "select",
+            "icon": "./resource/image/图标/游戏资源/以太.png",
+            "default_case": "日常-模拟-超时空流域-增益-左-生成卡牌",
+            "cases": [
+                {
+                    "name": "日常-模拟-超时空流域-增益-左-生成卡牌",
+                    "label": "生成卡牌",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/生成卡牌.png",
+                    "description": "优先点击生成卡牌类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-左-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/生成卡牌.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "日常-模拟-超时空流域-增益-左-凝聚",
+                    "label": "凝聚",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/凝聚.png",
+                    "description": "优先点击凝聚类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-左-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/凝聚.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "日常-模拟-超时空流域-增益-左-减益效果",
+                    "label": "减益效果",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/减益效果.png",
+                    "description": "优先点击减益效果类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-左-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/减益效果.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "日常-模拟-超时空流域-增益-右侧选择": {
+            "label": "右侧增益选择",
+            "description": "右侧增益槽位出现该类型卡牌时优先选择",
+            "type": "select",
+            "icon": "./resource/image/图标/游戏资源/以太.png",
+            "default_case": "日常-模拟-超时空流域-增益-右-生成卡牌",
+            "cases": [
+                {
+                    "name": "日常-模拟-超时空流域-增益-右-生成卡牌",
+                    "label": "生成卡牌",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/生成卡牌.png",
+                    "description": "优先点击生成卡牌类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-右-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/生成卡牌.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "日常-模拟-超时空流域-增益-右-凝聚",
+                    "label": "凝聚",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/凝聚.png",
+                    "description": "优先点击凝聚类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-右-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/凝聚.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "日常-模拟-超时空流域-增益-右-减益效果",
+                    "label": "减益效果",
+                    "icon": "./resource/image/日常/模拟/超时空流域/增益/增益三选一/减益效果.png",
+                    "description": "优先点击减益效果类增益",
+                    "pipeline_override": {
+                        "日常-模拟-超时空流域-增益-右-点击选择增益": {
+                            "recognition": {
+                                "type": "TemplateMatch",
+                                "param": {
+                                    "template": [
+                                        "日常/模拟/超时空流域/增益/增益三选一/减益效果.png"
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}
