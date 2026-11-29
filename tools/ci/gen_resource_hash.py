@@ -64,7 +64,7 @@ def apply_resource_hashes(
 
         paths = [str(path) for path in raw_paths]
         hash_value = compute_resource_hash(paths, root)
-        entry["hash"] = hash_value
+        # entry["hash"] = hash_value
 
         name = entry.get("name")
         comment_lines.append((str(name) if name else "resource", hash_value))
