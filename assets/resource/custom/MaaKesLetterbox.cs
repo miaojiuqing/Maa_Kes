@@ -14,10 +14,15 @@ public sealed class MaaKesLetterbox : IMaaCustomAction
     private static readonly ConditionalWeakTable<MaaController, LetterboxController> Sessions = new();
     private static readonly ConditionalWeakTable<MaaTasker, object> TaskerGates = new();
     private readonly Func<MaaController, LetterboxController> _create;
+    private readonly bool _requiresDesktopController;
     public string Name { get; set; } = "MaaKesLetterbox";
 
-    public MaaKesLetterbox() : this(CreateWin32) { }
-    internal MaaKesLetterbox(Func<MaaController, LetterboxController> create) { _create = create; }
+    public MaaKesLetterbox() : this(CreateWin32, true) { }
+    internal MaaKesLetterbox(Func<MaaController, LetterboxController> create, bool requiresDesktopController = false)
+    {
+        _create = create;
+        _requiresDesktopController = requiresDesktopController;
+    }
 
     public bool Run<T>(T context, in RunArgs args, in RunResults results) where T : IMaaContext
     {
@@ -54,6 +59,13 @@ public sealed class MaaKesLetterbox : IMaaCustomAction
             return true;
         }
         if (!enabled) return true;
+
+        // 桌面端专属功能：被其它控制器误应用时静默跳过，不打断宿主任务。
+        if (_requiresDesktopController && (!OperatingSystem.IsWindows() || current is not MaaWin32Controller))
+        {
+            Console.WriteLine("[MaaKesLetterbox] 当前控制器不是桌面端 Win32 窗口，已跳过黑边适配。");
+            return true;
+        }
 
         var adapter = _create(current);
         MaaCustomController? outer = null;

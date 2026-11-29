@@ -8,18 +8,50 @@
                 "日常"
             ],
             "entry": "进游戏-任务开始层",
-            "description": "暂不支持国服和国际服之外的模拟器游戏自启动,若有需要麻烦提供包名\n\nPC端使用请用管理员模式启动不然连接不上窗口\n\n游戏画面需为16:9，PC端存在上下黑边时请先运行黑边适配任务",
+            "description": "暂不支持国服和国际服之外的模拟器游戏自启动,若有需要麻烦提供包名\n\nPC端使用请用管理员模式启动不然连接不上窗口\n\n游戏画面需为16:9;PC端存在上下黑边时请勾选下方「剪裁上下黑边」",
             "pipeline_override": {
                 "进游戏-点击进入游戏": {
                     "enabled": true
                 }
             },
             "option": [
-                "模拟器自启动游戏"
+                "模拟器自启动游戏",
+                "黑边适配"
             ]
         }
     ],
     "option": {
+        "黑边适配": {
+            "label": "剪裁上下黑边",
+            "type": "switch",
+            "controller": [
+                "桌面端"
+            ],
+            "description": "适用于存在上下黑边的屏幕（例如 16:10）。开启后「进入游戏」启动时把画面换成剪裁后的 16:9 视口，接续的日常任务全程生效，运行中勿调整窗口大小。关闭开关不会立刻恢复原画面，需重启工具（或重新连接设备）后才恢复。",
+            "default_case": "No",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "进游戏-任务开始层": {
+                            "action": "Custom",
+                            "custom_action": "MaaKesLetterbox",
+                            "custom_action_param": {
+                                "enabled": true
+                            },
+                            "timeout": 3000,
+                            "focus": {
+                                "Node.Action.Succeeded": "已启用黑边适配",
+                                "Node.Action.Failed": "黑边适配失败：请确认桌面端已连接、画面居中且上下为黑边；恢复画面或重启工具后重试"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "No"
+                }
+            ]
+        },
         "模拟器自启动游戏": {
             "type": "switch",
             "controller": [

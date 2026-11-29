@@ -105,22 +105,64 @@ public partial class LetterboxTests
         Assert.Equal(MaaJobStatus.Succeeded, fixture.Tasker.AppendTask("StartVerify").Wait());
         Assert.Equal(MaaJobStatus.Succeeded, fixture.Run(false));
         Assert.Same(fixture.Original, fixture.Tasker.Controller);
-        Assert.Equal(MaaJobStatus.Succeeded, fixture.Run(true)); // The No override must not persist.
+        Assert.Equal(MaaJobStatus.Succeeded, fixture.Run(true)); // 恢复后重新开启要重新包装。
         Assert.Equal(2, fixture.Created);
     }
 
     [Fact]
-    public void ShippedInterfaceImportsDesktopOnlyOptionalTaskFirst()
+    public void ShippedInterfaceCarriesLetterboxOptionInsideEnterGameTask()
     {
         var root = Path.Combine(AppContext.BaseDirectory, "shipped");
         var settings = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip };
         var manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "interface.json")), documentOptions: settings)!;
-        var import = manifest["import"]![0]!.GetValue<string>();
-        Assert.Equal("tasks/黑边适配.json", import);
-        var task = JsonNode.Parse(File.ReadAllText(Path.Combine(root, import)))!["task"]![0]!;
-        Assert.False(task["default_check"]!.GetValue<bool>());
-        Assert.Equal("桌面端", Assert.Single(task["controller"]!.AsArray())!.GetValue<string>());
+        var imports = manifest["import"]!.AsArray().Select(i => i!.GetValue<string>()).ToArray();
+        Assert.Contains("tasks/进入游戏.json", imports);
+        Assert.DoesNotContain("tasks/黑边适配.json", imports);
+        var taskFile = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "tasks", "进入游戏.json")))!;
+        var task = taskFile["task"]![0]!;
+        Assert.True(task["default_check"]!.GetValue<bool>());
+        Assert.Contains(LetterboxOptionName, task["option"]!.AsArray().Select(o => o!.GetValue<string>()));
+        var option = LetterboxOption(taskFile);
+        Assert.Equal("桌面端", Assert.Single(option["controller"]!.AsArray())!.GetValue<string>());
+        Assert.Equal("No", option["default_case"]!.GetValue<string>());
+        var enabled = Choice(option, "Yes")["pipeline_override"]!.AsObject();
+        Assert.Equal(task["entry"]!.GetValue<string>(), enabled.Select(pair => pair.Key).Single());
+        // 关闭分支不改写管线：默认路径不能依赖自定义动作是否注册成功。
+        Assert.Null(Choice(option, "No")["pipeline_override"]);
     }
+
+    private const string LetterboxOptionName = "黑边适配";
+
+    private static JsonNode LetterboxOption(JsonNode taskFile)
+    {
+        var task = taskFile["task"]![0]!;
+        var name = task["option"]!.AsArray()
+            .Select(o => o!.GetValue<string>())
+            .Single(o => o == LetterboxOptionName);
+        return taskFile["option"]![name]!;
+    }
+
+    private static JsonNode Choice(JsonNode option, string caseName)
+        => option["cases"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == caseName)!;
+
+    private static string Override(JsonNode option, string caseName, string entry, bool skipNext = false)
+    {
+        var node = Choice(option, caseName)["pipeline_override"]?.DeepClone()?.AsObject() ?? new JsonObject();
+        // 只验证开关本身时掐掉 next，避免把进入游戏的识别链拖进测试。
+        if (skipNext && node[entry] is JsonObject target) target["next"] = new JsonArray();
+        return node.ToJsonString();
+    }
+
+    /// <summary>关闭会话用的恢复动作，发布配置的 No 分支不承载它。</summary>
+    private static string RecoverOverride(string entry) => new JsonObject
+    {
+        [entry] = new JsonObject
+        {
+            ["action"] = "Custom",
+            ["custom_action"] = "MaaKesLetterbox",
+            ["custom_action_param"] = new JsonObject { ["enabled"] = false },
+        },
+    }.ToJsonString();
 
     private sealed class VerifyFrame : IMaaCustomRecognition
     {
@@ -141,23 +183,31 @@ public partial class LetterboxTests
         public readonly MaaTasker Tasker;
         public readonly MaaKesLetterbox Action;
         public int Created;
-        private readonly JsonNode _definition;
+        private readonly JsonNode _option;
         private readonly string _entry;
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "MaaKesLetterboxTests", Guid.NewGuid().ToString("N"));
 
         public TaskFixture(bool factoryDelay = false)
         {
             var shipped = Path.Combine(AppContext.BaseDirectory, "shipped");
-            _definition = JsonNode.Parse(File.ReadAllText(Path.Combine(shipped, "tasks", "黑边适配.json")))!;
-            _entry = _definition["task"]![0]!["entry"]!.GetValue<string>();
+            var taskFile = JsonNode.Parse(File.ReadAllText(Path.Combine(shipped, "tasks", "进入游戏.json")))!;
+            _entry = taskFile["task"]![0]!["entry"]!.GetValue<string>();
+            _option = LetterboxOption(taskFile);
             Directory.CreateDirectory(Path.Combine(_directory, "pipeline"));
-            File.Copy(Path.Combine(shipped, "resource", "pipeline", "黑边适配.json"), Path.Combine(_directory, "pipeline", "黑边适配.json"));
-            File.WriteAllText(Path.Combine(_directory, "pipeline", "test.json"), """
+            // 只挂一条同名的空动作节点，让发布配置的 override 有落脚点。
+            var pipeline = new JsonObject
+            {
+                [_entry] = new JsonObject { ["action"] = "DoNothing" },
+                ["StartVerify"] = new JsonObject { ["next"] = new JsonArray("Verify"), ["timeout"] = 1000 },
+                ["Verify"] = new JsonObject
                 {
-                  "StartVerify": {"next": ["Verify"], "timeout": 1000},
-                  "Verify": {"recognition": "Custom", "custom_recognition": "VerifyFrame", "action": "Click", "target": [300,200,1,1]}
-                }
-                """);
+                    ["recognition"] = "Custom",
+                    ["custom_recognition"] = "VerifyFrame",
+                    ["action"] = "Click",
+                    ["target"] = new JsonArray(300, 200, 1, 1),
+                },
+            };
+            File.WriteAllText(Path.Combine(_directory, "pipeline", "test.json"), pipeline.ToJsonString());
             var resource = new MaaResource(_directory);
             Action = new MaaKesLetterbox(_ =>
             {
@@ -174,11 +224,9 @@ public partial class LetterboxTests
 
         public MaaJobStatus Run(bool enabled)
         {
-            var optionName = _definition["task"]![0]!["option"]![0]!.GetValue<string>();
-            var option = _definition["option"]![optionName]!;
-            var selected = enabled ? option["default_case"]!.GetValue<string>() : "No";
-            var choice = option["cases"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == selected)!;
-            return Tasker.AppendTask(_entry, choice["pipeline_override"]?.ToJsonString() ?? "{}").Wait();
+            // 显式选中 Yes；关闭走同款恢复动作，不再把 default_case 当成“启用”。
+            var pipelineOverride = enabled ? Override(_option, "Yes", _entry) : RecoverOverride(_entry);
+            return Tasker.AppendTask(_entry, pipelineOverride).Wait();
         }
 
         public void Dispose()

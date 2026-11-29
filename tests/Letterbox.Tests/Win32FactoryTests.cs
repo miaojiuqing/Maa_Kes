@@ -16,33 +16,46 @@ public partial class LetterboxTests
     {
         // All capture/input targets this test's invisible window. No game,
         // desktop capture, foreground activation, or cursor movement is used.
-        using var window = new TestWindow();
         var shipped = Path.Combine(AppContext.BaseDirectory, "shipped");
-        using var resource = new MaaResource(Path.Combine(shipped, "resource"));
-        var original = new MaaWin32Controller(window.Handle, Win32ScreencapMethods.PrintWindow,
-            Win32InputMethod.PostMessage, Win32InputMethod.PostMessage);
-        Assert.True(original.SetOption_ScreenshotTargetShortSide(720));
-        using var tasker = new MaaTasker(original, resource, DisposeOptions.Controller);
-        Assert.True(resource.Register(new MaaKesLetterbox()));
-        var definition = JsonNode.Parse(File.ReadAllText(Path.Combine(shipped, "tasks", "黑边适配.json")))!;
-        var entry = definition["task"]![0]!["entry"]!.GetValue<string>();
-        Assert.Equal(MaaJobStatus.Succeeded, tasker.AppendTask(entry).Wait());
-        Assert.NotSame(original, tasker.Controller);
-        Assert.Equal(MaaJobStatus.Succeeded, tasker.Controller.Screencap().Wait());
-        using var image = new MaaImageBuffer();
-        Assert.True(tasker.Controller.GetCachedImage(image));
-        Assert.Equal((1280, 720), (image.Width, image.Height));
-        Assert.Equal(MaaJobStatus.Succeeded, tasker.Controller.Click(100, 100).Wait());
-        Assert.True(SpinWait.SpinUntil(() => window.Clicks.Contains((25, 55)), TimeSpan.FromSeconds(2)));
+        var taskFile = JsonNode.Parse(File.ReadAllText(Path.Combine(shipped, "tasks", "进入游戏.json")))!;
+        var entry = taskFile["task"]![0]!["entry"]!.GetValue<string>();
+        var option = LetterboxOption(taskFile);
+        var directory = Path.Combine(Path.GetTempPath(), "MaaKesLetterboxTests", Guid.NewGuid().ToString("N"));
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "MaaKesLetterboxTests")) + Path.DirectorySeparatorChar;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory, "pipeline"));
+            // 只挂一条同名的空动作节点，让发布配置的 override 有落脚点。
+            File.WriteAllText(Path.Combine(directory, "pipeline", "test.json"),
+                new JsonObject { [entry] = new JsonObject { ["action"] = "DoNothing" } }.ToJsonString());
+            using var window = new TestWindow();
+            using var resource = new MaaResource(directory);
+            var original = new MaaWin32Controller(window.Handle, Win32ScreencapMethods.PrintWindow,
+                Win32InputMethod.PostMessage, Win32InputMethod.PostMessage);
+            Assert.True(original.SetOption_ScreenshotTargetShortSide(720));
+            using var tasker = new MaaTasker(original, resource, DisposeOptions.Controller);
+            Assert.True(resource.Register(new MaaKesLetterbox()));
+            Assert.Equal(MaaJobStatus.Succeeded, tasker.AppendTask(entry, Override(option, "Yes", entry, skipNext: true)).Wait());
+            Assert.NotSame(original, tasker.Controller);
+            Assert.Equal(MaaJobStatus.Succeeded, tasker.Controller.Screencap().Wait());
+            using var image = new MaaImageBuffer();
+            Assert.True(tasker.Controller.GetCachedImage(image));
+            Assert.Equal((1280, 720), (image.Width, image.Height));
+            Assert.Equal(MaaJobStatus.Succeeded, tasker.Controller.Click(100, 100).Wait());
+            Assert.True(SpinWait.SpinUntil(() => window.Clicks.Contains((25, 55)), TimeSpan.FromSeconds(2)));
 
-        var optionName = definition["task"]![0]!["option"]![0]!.GetValue<string>();
-        var off = definition["option"]![optionName]!["cases"]!.AsArray()
-            .Single(c => c!["name"]!.GetValue<string>() == "No")!["pipeline_override"]!.ToJsonString();
-        Assert.Equal(MaaJobStatus.Succeeded, tasker.AppendTask(entry, off).Wait());
-        Assert.Same(original, tasker.Controller);
-        Assert.Equal(MaaJobStatus.Succeeded, original.Screencap().Wait());
-        Assert.True(original.GetCachedImage(image));
-        Assert.Equal((960, 720), (image.Width, image.Height));
+            Assert.Equal(MaaJobStatus.Succeeded, tasker.AppendTask(entry, RecoverOverride(entry)).Wait());
+            Assert.Same(original, tasker.Controller);
+            Assert.Equal(MaaJobStatus.Succeeded, original.Screencap().Wait());
+            Assert.True(original.GetCachedImage(image));
+            Assert.Equal((960, 720), (image.Width, image.Height));
+        }
+        finally
+        {
+            // Only this test's freshly created directory can be removed.
+            var target = Path.GetFullPath(directory);
+            if (target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) Directory.Delete(target, true);
+        }
     }
 
     private sealed class TestWindow : IDisposable
