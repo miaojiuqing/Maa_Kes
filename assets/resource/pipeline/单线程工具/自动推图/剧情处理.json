@@ -65,10 +65,10 @@
                             "type": "TemplateMatch",
                             "param": {
                                 "roi": [
-                                    976,
-                                    0,
-                                    92,
-                                    88
+                                    904,
+                                    1,
+                                    156,
+                                    92
                                 ],
                                 "green_mask": true,
                                 "template": [
