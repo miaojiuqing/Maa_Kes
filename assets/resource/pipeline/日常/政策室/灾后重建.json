@@ -253,6 +253,8 @@
         ]
     },
     "日常-政策-灾后重建-已进入副官任命界面": {
+        "max_hit": 3,
+        "timeout": 5000,
         "recognition": {
             "type": "TemplateMatch",
             "param": {
@@ -284,6 +286,8 @@
         ]
     },
     "日常-政策-灾后重建-副官已任命": {
+        "max_hit": 3,
+        "timeout": 5000,
         "recognition": {
             "type": "ColorMatch",
             "param": {
@@ -294,14 +298,14 @@
                     64
                 ],
                 "upper": [
-                    40,
+                    49,
                     124,
                     211
                 ],
                 "lower": [
                     26,
-                    118,
-                    202
+                    112,
+                    196
                 ],
                 "count": 8000
             }
