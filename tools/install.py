@@ -132,6 +132,23 @@ def install_resource():
         jsonc.dump(interface, f, ensure_ascii=False, indent=4)
 
 
+def install_launcher():
+    # PC 启动器（pretask）只随 Windows 包发布；MFAAvalonia 的 pretask 相对路径基于
+    # ResourceBase（<安装根>/resource/base），所以放到 resource/base/launcher 下。
+    if os_name != "win":
+        return
+    launcher_src = working_dir / "launcher-build"
+    if not launcher_src.exists():
+        print("Please build the PC launcher to 'launcher-build' first.")
+        print('请先构建 PC 启动器到 "launcher-build"。')
+        sys.exit(1)
+    shutil.copytree(
+        launcher_src,
+        install_path / "resource" / "base" / "launcher",
+        dirs_exist_ok=True,
+    )
+
+
 def install_chores():
     shutil.copy2(
         working_dir / "README.md",
@@ -156,6 +173,7 @@ if __name__ == "__main__":
     install_resource()
     install_chores()
     install_agent()
+    install_launcher()
 
     # 在当前构建平台上生成 resource.hash（跨平台字节/换行差异会导致结果不一致）。
     # hash 是 interface.json 的可选字段，不是打包的必需品：算不出来（例如容器里没有 maa

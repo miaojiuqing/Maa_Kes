@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>MaaKesLauncher</AssemblyName>
+    <RootNamespace>MaaKes.Launcher</RootNamespace>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 只引用托管绑定程序集：原生库复用 Maa_KES 包内 libs/runtimes，避免把整套 MaaFramework 原生库再打进包里 -->
+    <PackageReference Include="Maa.Framework.Binding" Version="5.10.0" />
+    <PackageReference Include="Maa.Framework.Binding.Native" Version="5.10.0" />
+  </ItemGroup>
+</Project>

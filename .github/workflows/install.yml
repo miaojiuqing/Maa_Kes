@@ -22,6 +22,7 @@ on:
       - ".github/android/**"
       - "tools/ci/**"
       - "assets/**"
+      - "launcher/**"
       - "**.py"
   pull_request:
     branches:
@@ -31,6 +32,7 @@ on:
       - ".github/android/**"
       - "tools/ci/**"
       - "assets/**"
+      - "launcher/**"
       - "**.py"
   workflow_dispatch:
 
@@ -129,6 +131,23 @@ jobs:
         shell: bash
         run: |
           rm -rf MFA/runtimes
+
+      - name: Set up .NET
+        if: matrix.os == 'win'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build PC launcher
+        if: matrix.os == 'win'
+        shell: bash
+        run: |
+          if [[ "${{ matrix.arch }}" == "x86_64" ]]; then
+            RID=win-x64
+          else
+            RID=win-arm64
+          fi
+          dotnet publish launcher/MaaKesLauncher.csproj -c Release -r "$RID" --self-contained false -o launcher-build
 
       - name: Install
         shell: bash

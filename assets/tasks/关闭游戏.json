@@ -14,7 +14,8 @@
                 }
             },
             "option": [
-                "模拟器直接关游戏"
+                "模拟器直接关游戏",
+                "关闭游戏后关闭启动器"
             ]
         }
     ],
@@ -24,7 +25,7 @@
             "controller": [
                 "安卓端"
             ],
-            "description": "目模拟器通过包名关闭,PC端暂无方法直接关闭游戏",
+            "description": "模拟器通过包名关闭；PC端请使用下方「关闭游戏后关闭启动器」选项",
             "default_case": "No",
             "cases": [
                 {
@@ -66,6 +67,47 @@
                         "关游戏-任务开始层": {
                             "action": "StopApp",
                             "package": "com.smilegate.chaoszero.stove.google",
+                            "next": []
+                        }
+                    }
+                }
+            ]
+        },
+        "关闭游戏后关闭启动器": {
+            "label": "关闭游戏后关闭启动器",
+            "type": "switch",
+            "controller": [
+                "桌面端"
+            ],
+            "description": "PC端向游戏窗口发送 WM_CLOSE 优雅关闭游戏后，是否顺便关闭启动时自动记录的启动器。默认关闭（只关游戏）。启动器类型在启动时记录，未来其它启动器可在 MaaKesCloseGame.cs 的 Closers 中扩展",
+            "default_case": "No",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "关游戏-任务开始层": {
+                            "action": "Custom",
+                            "custom_action": "MaaKesCloseGame",
+                            "custom_action_param": {
+                                "closeLauncher": true,
+                                "launcher": "auto"
+                            },
+                            "timeout": 60000,
+                            "next": []
+                        }
+                    }
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "关游戏-任务开始层": {
+                            "action": "Custom",
+                            "custom_action": "MaaKesCloseGame",
+                            "custom_action_param": {
+                                "closeLauncher": false,
+                                "launcher": "auto"
+                            },
+                            "timeout": 60000,
                             "next": []
                         }
                     }

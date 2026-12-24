@@ -1,0 +1,87 @@
+{
+    "task": [
+        {
+            "name": "打开启动器并启动游戏",
+            "label": "🚀打开启动器并启动游戏",
+            "default_check": false,
+            "group": [
+                "工具"
+            ],
+            "entry": "打开启动器并启动游戏-任务开始",
+            "description": "仅 PC 端使用：只有勾选本任务并点击「开始任务」时，才会在创建连接前自动打开启动器并启动游戏；未勾选本任务（例如仅打开软件）不会启动任何程序。游戏窗口已存在时自动跳过。WeGame 模式会自动点击「卡厄思梦境」→「开始游戏/启动」，检测到更新会自动更新。WeGame 需已登录。",
+            "option": [
+                "PC启动方式",
+                "PC启动器路径",
+                "PC游戏路径"
+            ]
+        }
+    ],
+    "option": {
+        "PC启动方式": {
+            "label": "PC启动方式",
+            "type": "select",
+            "controller": [
+                "桌面端"
+            ],
+            "description": "勾选「打开启动器并启动游戏」任务并点击开始任务时，按此方式自动启动游戏；未勾选该任务时不会执行。",
+            "default_case": "通过WeGame启动",
+            "cases": [
+                {
+                    "name": "不自动启动",
+                    "label": "不自动启动"
+                },
+                {
+                    "name": "通过WeGame启动",
+                    "label": "通过 WeGame 启动",
+                    "description": "启动 WeGame 并自动点击「卡厄思梦境」→「开始游戏」；检测到更新会自动点击更新。WeGame 需已登录"
+                },
+                {
+                    "name": "直接启动游戏",
+                    "label": "直接启动游戏",
+                    "description": "直接运行下方「PC游戏路径」指定的游戏 exe；WeGame 国服有反作弊校验，直接启动可能失败，失败时请改用通过 WeGame 启动"
+                },
+                {
+                    "name": "通过其它启动器",
+                    "label": "通过其它启动器（预留）",
+                    "description": "为后续其它启动器预留，当前版本未实现，选择后会跳过启动"
+                }
+            ]
+        },
+        "PC启动器路径": {
+            "label": "启动器路径（PC）",
+            "type": "input",
+            "controller": [
+                "桌面端"
+            ],
+            "description": "通过 WeGame 启动时使用的启动器 exe 路径；留空时自动查找（注册表、常见安装目录、正在运行的 WeGame 进程）",
+            "inputs": [
+                {
+                    "name": "launcher_exe",
+                    "label": "启动器 exe",
+                    "default": "",
+                    "pipeline_type": "string",
+                    "verify": "^$|^.+[\\\\/].+\\.exe$",
+                    "pattern_msg": "请输入 exe 路径，留空则自动查找；例如 E:\\wegame\\wegame.exe"
+                }
+            ]
+        },
+        "PC游戏路径": {
+            "label": "游戏路径（PC）",
+            "type": "input",
+            "controller": [
+                "桌面端"
+            ],
+            "description": "直接启动游戏时使用的游戏 exe 路径；留空时自动查找（注册表、WeGame 安装目录）",
+            "inputs": [
+                {
+                    "name": "game_exe",
+                    "label": "游戏 exe",
+                    "default": "",
+                    "pipeline_type": "string",
+                    "verify": "^$|^.+[\\\\/].+\\.exe$",
+                    "pattern_msg": "请输入 exe 路径，留空则自动查找；例如 E:\\wegame\\WeGameApps\\rail_apps\\czn(2002460)\\bin\\ssr-xcent.exe"
+                }
+            ]
+        }
+    }
+}
