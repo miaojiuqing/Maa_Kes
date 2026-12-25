@@ -159,6 +159,7 @@ internal static class TaskSelectionGate
                 return false;
             }
             List<string> lines = ReadTailLines(logFile, 50000);
+            DateTime? sessionStart = FindSessionStart(lines);
             for (int i = lines.Count - 1; i >= 0; i--)
             {
                 string line = lines[i];
@@ -171,6 +172,11 @@ internal static class TaskSelectionGate
                     continue;
                 if (!TryParseTimestamp(line, out DateTime clickedAt))
                     continue;
+                if (sessionStart.HasValue && clickedAt < sessionStart.Value)
+                {
+                    reason = "最近一次点击开始任务在 " + clickedAt.ToString("HH:mm:ss") + "，早于本次 MFA 启动（上一次会话的点击记录）";
+                    return false;
+                }
                 if (clickedAt < processStart.AddSeconds(-30) || clickedAt > processStart.AddSeconds(5))
                 {
                     reason = "最近一次点击开始任务在 " + clickedAt.ToString("HH:mm:ss") + "，不在本次启动窗口内";
@@ -205,6 +211,23 @@ internal static class TaskSelectionGate
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 查找日志中最近一次 MFA 启动标记「正在加载配置列表」的时间。
+    /// MFA 的日志文件按天命名，同一文件会跨多次软件启动，必须排除上一次会话残留的开始任务记录。
+    /// </summary>
+    private static DateTime? FindSessionStart(List<string> lines)
+    {
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            string line = lines[i];
+            if (!line.Contains("正在加载配置列表"))
+                continue;
+            if (TryParseTimestamp(line, out DateTime start))
+                return start;
+        }
+        return null;
     }
 
     private static List<string> ReadTailLines(string file, int maxLines)
