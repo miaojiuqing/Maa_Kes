@@ -264,6 +264,9 @@ jobs:
       - name: Prepare MaaFramework
         working-directory: build-android/MaaFwApp
         shell: bash
+        env:
+          # 脚本读它给 api.github.com 的请求做认证；匿名额度（60 次/小时，共享 IP）常被用光 → 403
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           python scripts/setup_maa_framework.py --tag "$MAAFRAMEWORK_TAG"
