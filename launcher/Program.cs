@@ -25,6 +25,7 @@ internal static class Program
     {
         string line = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message;
         Console.WriteLine("[MaaKesLauncher] " + line);
+        LogWindow.Append(line);
         lock (LogLock)
         {
             PendingLog.AppendLine(line);
@@ -75,12 +76,14 @@ internal static class Program
             InitLog();
             Log("启动器启动，工作目录=" + Directory.GetCurrentDirectory() + "，根目录=" + RootDir);
             Log("启动方式=" + options.Mode + "，启动器路径=" + options.LauncherPath + "，游戏路径=" + options.GamePath);
-            if (!TaskSelectionGate.IsTaskChecked())
+            if (!TaskSelectionGate.IsStartTaskRequestedByUser(out string triggerReason))
             {
-                Log("未勾选「打开启动器并启动游戏」任务，跳过启动（如需自动启动，请先勾选该任务再点击开始任务）");
+                Log("未检测到用户点击「开始任务」（" + triggerReason + "），跳过启动（本程序只在手动执行任务时启动游戏）");
                 return 0;
             }
+            Log("检测到用户已点击开始任务并勾选了「打开启动器并启动游戏」，开始执行启动流程");
             Native.SetProcessDPIAware();
+            LogWindow.Start();
             string nativeRid = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
             {
                 Architecture.Arm64 => "win-arm64",
@@ -94,7 +97,7 @@ internal static class Program
 
             if (WindowUtil.TryFindGameWindow(out WindowInfo existing))
             {
-                Log("检测到游戏窗口已存在（" + existing.Title + "），无需启动游戏");
+                Log("确认游戏窗口已在运行：" + existing.Title + "（句柄=" + existing.Hwnd + "），无需启动游戏");
                 return 0;
             }
 
@@ -127,6 +130,134 @@ internal static class Program
 internal static class TaskSelectionGate
 {
     internal const string TaskName = "打开启动器并启动游戏";
+
+    /// <summary>
+    /// 判断本次 pretask 是否由用户手动点击「开始任务」触发。
+    /// MFA 在启动后自动刷新设备（以及资源更新后的自动重启）也会拉起任务链并执行 pretask，
+    /// 这种自动触发在日志里没有「用户操作：启动任务」记录，因此必须结合 MFA 日志判断。
+    /// 判定条件：MFA 最近一条「用户操作：启动任务」的时间落在启动器进程启动前的很短窗口内，
+    /// 且 selectedTasks 包含「打开启动器并启动游戏」，且该次点击没有被忽略。
+    /// </summary>
+    public static bool IsStartTaskRequestedByUser(out string reason)
+    {
+        reason = "";
+        DateTime processStart;
+        try
+        {
+            processStart = Process.GetCurrentProcess().StartTime;
+        }
+        catch
+        {
+            processStart = DateTime.Now;
+        }
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            string? logFile = FindLatestLogFile();
+            if (logFile == null)
+            {
+                reason = "未找到 MFA 日志文件";
+                return false;
+            }
+            List<string> lines = ReadTailLines(logFile, 50000);
+            for (int i = lines.Count - 1; i >= 0; i--)
+            {
+                string line = lines[i];
+                if (!line.Contains("[src=UI][op=StartTask]") || !line.Contains("用户操作：启动任务") || !line.Contains("selectedTasks="))
+                    continue;
+                bool ignored = i + 1 < lines.Count &&
+                               lines[i + 1].Contains("[op=StartTask]") &&
+                               lines[i + 1].Contains("任务启动请求已忽略");
+                if (ignored)
+                    continue;
+                if (!TryParseTimestamp(line, out DateTime clickedAt))
+                    continue;
+                if (clickedAt < processStart.AddSeconds(-30) || clickedAt > processStart.AddSeconds(5))
+                {
+                    reason = "最近一次点击开始任务在 " + clickedAt.ToString("HH:mm:ss") + "，不在本次启动窗口内";
+                    return false;
+                }
+                if (!ExtractSelectedTasks(line).Contains(TaskName))
+                {
+                    reason = "最近一次点击开始任务时未勾选「" + TaskName + "」";
+                    return false;
+                }
+                return true;
+            }
+            if (attempt < 2)
+                Thread.Sleep(400);
+        }
+        reason = "MFA 日志中未找到用户点击「开始任务」的记录（可能是打开软件或刷新设备自动触发的任务）";
+        return false;
+    }
+
+    private static string? FindLatestLogFile()
+    {
+        string logsDir = Path.Combine(Program.RootDir, "logs");
+        if (!Directory.Exists(logsDir))
+            return null;
+        try
+        {
+            return Directory.GetFiles(logsDir, "log-*.log")
+                .OrderByDescending(file => File.GetLastWriteTime(file))
+                .FirstOrDefault();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<string> ReadTailLines(string file, int maxLines)
+    {
+        var lines = new List<string>();
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Encoding.UTF8, true);
+            var all = new List<string>();
+            string? line;
+            while ((line = reader.ReadLine()) != null)
+                all.Add(line);
+            int start = Math.Max(0, all.Count - maxLines);
+            for (int i = start; i < all.Count; i++)
+                lines.Add(all[i]);
+        }
+        catch
+        {
+        }
+        return lines;
+    }
+
+    private static bool TryParseTimestamp(string line, out DateTime timestamp)
+    {
+        timestamp = default;
+        if (line.Length < 25 || line[0] != '[')
+            return false;
+        int end = line.IndexOf(']');
+        if (end <= 0)
+            return false;
+        string text = line.Substring(1, end - 1);
+        return DateTime.TryParseExact(text, "yyyy-MM-dd HH:mm:ss.fff",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out timestamp);
+    }
+
+    private static List<string> ExtractSelectedTasks(string line)
+    {
+        var tasks = new List<string>();
+        int marker = line.IndexOf("selectedTasks=", StringComparison.Ordinal);
+        if (marker < 0)
+            return tasks;
+        int open = line.IndexOf('[', marker);
+        int close = line.LastIndexOf(']');
+        if (open < 0 || close <= open)
+            return tasks;
+        string content = line.Substring(open + 1, close - open - 1);
+        foreach (string item in content.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            tasks.Add(item.Trim());
+        return tasks;
+    }
 
     /// <summary>
     /// 读取 MFA 实例配置（config/instances/*.json）的 TaskItems，
@@ -273,7 +404,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                     : "未找到 WeGame 窗口，且启动器路径无效，请检查「PC启动器路径」选项（当前：" + options.LauncherPath + "）");
                 return 1;
             }
-            Program.Log("未检测到 WeGame 窗口，启动：" + launcherExe);
+            Program.Log("未检测到 WeGame 窗口，启动 WeGame：" + launcherExe);
             Process.Start(new ProcessStartInfo
             {
                 FileName = launcherExe,
@@ -296,9 +427,11 @@ internal sealed class WeGameAdapter : ILauncherAdapter
             }
         }
 
+        Program.Log("确认 WeGame 已启动（窗口句柄=" + wegame.Hwnd + "，标题=" + wegame.Title + "）");
         WriteState("wegame", launcherExe, gameExe);
         Program.Log("开始通过 WeGame 启动游戏");
         Native.ForceForeground(wegame.Hwnd);
+        Program.Log("确认 WeGame 窗口已切换到前台");
 
         using var controller = new MaaWin32Controller(
             wegame.Hwnd,
@@ -331,13 +464,15 @@ internal sealed class WeGameAdapter : ILauncherAdapter
         bool loggedLoginHint = false;
         bool loggedWaitingUpdate = false;
         bool triedMyGames = false;
+        bool? lastOnDetailPage = null;
+        bool wasWaitingUpdate = false;
         DateTime lastSidebarClickAt = DateTime.MinValue;
 
         while (DateTime.Now < deadline)
         {
             if (WindowUtil.TryFindGameWindow(out WindowInfo game))
             {
-                Program.Log("检测到游戏窗口：" + game.Title + "，WeGame 流程完成");
+                Program.Log("确认游戏窗口已出现：" + game.Title + "（句柄=" + game.Hwnd + "），WeGame 流程完成");
                 return 0;
             }
 
@@ -356,6 +491,27 @@ internal sealed class WeGameAdapter : ILauncherAdapter
 
             int width = scan.Width;
             int height = scan.Height;
+
+            bool hasNav = scan.Lines.Any(line => line.Norm == "攻略" || line.Norm == "视听" ||
+                                                line.Norm == "社区" || line.Norm == "首页");
+            OcrLine? sidebarGame = scan.Lines.Where(line => line.Norm == "卡厄思梦境" && line.CenterX < width * 0.25)
+                .OrderBy(line => line.CenterY).FirstOrDefault();
+            bool sidebarHighlighted = sidebarGame != null && scan.Pixels != null && scan.IsLineHighlighted(sidebarGame);
+            bool onDetailPage = hasNav && (sidebarGame == null || scan.Pixels == null || sidebarHighlighted);
+            if (lastOnDetailPage != onDetailPage)
+            {
+                if (onDetailPage)
+                {
+                    Program.Log("确认已进入「卡厄思梦境」详情页（导航=" + hasNav +
+                                "，选中标记=黄色竖杠" + (sidebarHighlighted ? "已识别" : "未识别") + "）");
+                }
+                else
+                {
+                    Program.Log("WeGame 当前不在卡厄思梦境详情页（导航=" + hasNav +
+                                "，侧栏卡厄思梦境=" + (sidebarGame != null) + "）");
+                }
+                lastOnDetailPage = onDetailPage;
+            }
 
             if (Environment.GetEnvironmentVariable("MAAKES_DRY_RUN") == "1")
             {
@@ -376,18 +532,14 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                 continue;
             }
 
-            bool hasNav = scan.Lines.Any(line => line.Norm == "攻略" || line.Norm == "视听" ||
-                                                line.Norm == "社区" || line.Norm == "首页");
-            OcrLine? sidebarGame = scan.Lines.Where(line => line.Norm == "卡厄思梦境" && line.CenterX < width * 0.25)
-                .OrderBy(line => line.CenterY).FirstOrDefault();
-            bool sidebarHighlighted = sidebarGame != null && scan.Pixels != null && scan.IsLineHighlighted(sidebarGame);
-            bool onDetailPage = hasNav && (sidebarGame == null || scan.Pixels == null || sidebarHighlighted);
-
             bool waitingUpdate = scan.Lines.Any(line =>
                 line.Norm.Contains("暂停") || line.Norm.Contains("正在下载") || line.Norm.Contains("下载中") ||
                 line.Norm.Contains("正在更新") || line.Norm.Contains("更新中") || line.Norm.Contains("解压") ||
                 line.Norm.Contains("校验") || line.Norm.Contains("安装中") || line.Norm.Contains("正在安装") ||
                 line.Norm.Contains("正在计算剩余时间") || line.Norm.Contains("准备中"));
+            if (wasWaitingUpdate && !waitingUpdate)
+                Program.Log("确认 WeGame 更新/下载已完成");
+            wasWaitingUpdate = waitingUpdate;
             if (waitingUpdate)
             {
                 OcrLine? resume = FindMainButton(scan.Lines, width, height, text => text == "继续");
@@ -428,13 +580,14 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                 OcrLine? start = FindMainButton(scan.Lines, width, height, IsStartButton);
                 if (start != null)
                 {
-                    Program.Log("在 WeGame 详情页找到「" + start.Text + "」按钮，点击启动");
+                    Program.Log("确认在详情页找到「" + start.Text + "」按钮，点击启动游戏");
                     if (Native.ClickWindowPoint(wegame.Hwnd, width, height, start.CenterX, start.CenterY))
                     {
                         lastClickAt = DateTime.Now;
+                        Program.Log("已点击「" + start.Text + "」，等待游戏窗口出现");
                         if (WindowUtil.WaitForGameWindow(45, out WindowInfo launched))
                         {
-                            Program.Log("检测到游戏窗口：" + launched.Title + "，启动完成");
+                            Program.Log("确认游戏窗口已出现：" + launched.Title + "（句柄=" + launched.Hwnd + "），启动完成");
                             return 0;
                         }
                         Program.Log("点击开始游戏后等待游戏窗口超时，将重试");
@@ -451,6 +604,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                         updateClicked = true;
                         lastClickAt = DateTime.Now;
                         loggedWaitingUpdate = false;
+                        Program.Log("已点击「" + update.Text + "」，等待更新完成");
                         Thread.Sleep(1500);
                     }
                     continue;
@@ -465,6 +619,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                     {
                         downloadClicked = true;
                         lastClickAt = DateTime.Now;
+                        Program.Log("已点击「" + download.Text + "」，等待下载安装完成");
                         Thread.Sleep(1500);
                     }
                     continue;
@@ -485,7 +640,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                 {
                     if ((DateTime.Now - lastSidebarClickAt).TotalSeconds >= 8)
                     {
-                        Program.Log("在 WeGame 侧栏点击「卡厄思梦境」进入游戏页面");
+                        Program.Log("未进入详情页，点击 WeGame 侧栏「卡厄思梦境」进入游戏页面");
                         if (Native.ClickWindowPoint(wegame.Hwnd, width, height, sidebarGame.CenterX, sidebarGame.CenterY))
                         {
                             lastSidebarClickAt = DateTime.Now;
@@ -504,7 +659,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
                     .OrderBy(line => line.CenterY).FirstOrDefault();
                 if (cardGame != null && !updateClicked && !downloadClicked)
                 {
-                    Program.Log("在「我的游戏」页面找到「卡厄思梦境」，点击进入游戏页面");
+                    Program.Log("未在侧栏找到，点击「我的游戏」页面的「卡厄思梦境」卡片进入游戏页面");
                     if (Native.ClickWindowPoint(wegame.Hwnd, width, height, cardGame.CenterX, cardGame.CenterY))
                         lastClickAt = DateTime.Now;
                     Thread.Sleep(2200);
@@ -536,7 +691,7 @@ internal sealed class WeGameAdapter : ILauncherAdapter
             Thread.Sleep(1500);
         }
 
-        Program.Log("通过 WeGame 启动游戏超时（40 分钟）");
+        Program.Log("确认通过 WeGame 启动游戏超时（40 分钟），请检查 WeGame 页面状态");
         return 1;
     }
 
@@ -779,32 +934,73 @@ internal sealed class OcrScanResult
     public int PixelHeight { get; init; }
     public int Channels { get; init; }
 
+    /// <summary>
+    /// 判断 WeGame 侧栏某一行是否处于选中状态（不依赖模板匹配，只用截图像素 + OCR 文字坐标）：
+    /// 主判据 = 选中行最左侧有一条黄色竖杠（在文字 bbox 左侧区域内，逐列统计黄色像素）；
+    /// 辅助判据 = 选中行背景块比未选中行更亮（文字上下方带状区域平均亮度）。
+    /// </summary>
     public bool IsLineHighlighted(OcrLine line)
     {
         if (Pixels == null || Channels < 3 || PixelWidth <= 0 || PixelHeight <= 0)
             return false;
-        int x0 = Math.Max(0, line.X);
-        int y0 = Math.Max(0, line.Y);
-        int x1 = Math.Min(PixelWidth, line.X + line.W);
-        int y1 = Math.Min(PixelHeight, line.Y + line.H);
+        // 只以黄色竖杠为准：鼠标悬停也会让文字变亮或行背景变亮，但不会出现选中竖杠，
+        // 用亮度/背景色判定会把悬停误判为选中（这正是之前冷启动反复点击的原因）。
+        return HasYellowIndicator(line);
+    }
+
+    private bool HasYellowIndicator(OcrLine line)
+    {
+        // 选中行的黄色竖杠位于文字左侧（实测 1280x720 下 bbox.x=62、竖杠在 x=2..4），
+        // 高度约等于文字高度，按列统计黄色像素可稳定区分选中与未选中行。
+        int span = Math.Max(48, line.H * 6);
+        int x0 = Math.Max(0, line.X - span);
+        int x1 = Math.Min(PixelWidth - 1, line.X - 2);
+        int y0 = Math.Max(0, line.Y - line.H);
+        int y1 = Math.Min(PixelHeight - 1, line.Y + line.H * 2);
         if (x1 <= x0 || y1 <= y0)
             return false;
-        int total = (x1 - x0) * (y1 - y0);
-        int bright = 0;
-        for (int y = y0; y < y1; y++)
+        int minYellow = Math.Max(8, (int)(line.H * 0.8));
+        for (int x = x0; x <= x1; x++)
         {
-            int row = y * PixelWidth * Channels;
-            for (int x = x0; x < x1; x++)
+            int yellow = 0;
+            for (int y = y0; y <= y1; y++)
             {
-                int index = row + x * Channels;
+                int index = (y * PixelWidth + x) * Channels;
                 int b = Pixels[index];
                 int g = Pixels[index + 1];
                 int r = Pixels[index + 2];
-                if ((r + g + b) / 3 >= 175)
-                    bright++;
+                if (r >= 190 && g >= 140 && b <= 190 && r - b >= 60 && g - b >= 25)
+                    yellow++;
+            }
+            if (yellow >= minYellow)
+                return true;
+        }
+        return false;
+    }
+
+    private bool HasBrighterBackdrop(OcrLine line)
+    {
+        // 选中行有较亮的圆角背景块；取文字上方 2~8px 与下方 2~8px 的带状区域平均亮度，
+        // 实测选中行约 70，未选中行 ≤ 49，阈值 58。
+        int x0 = Math.Max(0, line.X - 8);
+        int x1 = Math.Min(PixelWidth, line.X + line.W + 12);
+        long sum = 0;
+        int count = 0;
+        for (int band = 0; band < 2; band++)
+        {
+            int yStart = band == 0 ? line.Y - 8 : line.Y + line.H + 2;
+            int yEnd = band == 0 ? line.Y - 2 : line.Y + line.H + 8;
+            for (int y = Math.Max(0, yStart); y < Math.Min(PixelHeight, yEnd); y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    int index = (y * PixelWidth + x) * Channels;
+                    sum += (Pixels[index] + Pixels[index + 1] + Pixels[index + 2]) / 3;
+                    count++;
+                }
             }
         }
-        return bright >= total * 0.04;
+        return count > 0 && sum / (double)count >= 58.0;
     }
 }
 

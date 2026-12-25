@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -84,9 +85,77 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         }
     }
 
+    private static MethodInfo LogAddMethod;
+    private static object LogProcessor;
+    private static bool LogLookupDone;
+
+    // 同时写入控制台与 MFAAvalonia 右下角日志栏（自定义动作运行在 MFA 进程内，可通过反射调用 MaaProcessor.AddLog）。
     private static void Log(string message)
     {
         Console.WriteLine(LogPrefix + message);
+        try
+        {
+            if (!LogLookupDone)
+            {
+                LogLookupDone = true;
+                LogAddMethod = FindAddLogMethod(out LogProcessor);
+            }
+            if (LogAddMethod != null && LogProcessor != null)
+                LogAddMethod.Invoke(LogProcessor, new object[] { "关闭游戏：" + message, "", "Regular", true, true, false });
+        }
+        catch
+        {
+        }
+    }
+
+    private static MethodInfo FindAddLogMethod(out object processor)
+    {
+        processor = null;
+        try
+        {
+            Type managerType = null;
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name != "MFAAvalonia.Core")
+                    continue;
+                managerType = assembly.GetType("MFAAvalonia.Extensions.MaaFW.MaaProcessorManager");
+                if (managerType != null)
+                    break;
+            }
+            if (managerType == null)
+                return null;
+
+            PropertyInfo instanceProperty = managerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+            object manager = instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+            if (manager == null)
+                return null;
+
+            PropertyInfo currentProperty = manager.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
+            object current = currentProperty == null ? null : currentProperty.GetValue(manager, null);
+            if (current == null)
+                return null;
+            processor = current;
+
+            foreach (MethodInfo method in current.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (method.Name != "AddLog")
+                    continue;
+                ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length == 6
+                    && parameters[0].ParameterType == typeof(string)
+                    && parameters[1].ParameterType == typeof(string)
+                    && parameters[2].ParameterType == typeof(string)
+                    && parameters[3].ParameterType == typeof(bool)
+                    && parameters[4].ParameterType == typeof(bool)
+                    && parameters[5].ParameterType == typeof(bool))
+                    return method;
+            }
+        }
+        catch
+        {
+        }
+        processor = null;
+        return null;
     }
 
     private static bool CloseGameGracefully()
@@ -179,28 +248,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
 
         public void Close(LauncherState state, Action<string> log)
         {
-            List<IntPtr> windows = FindWeGameWindows();
-            var pids = new HashSet<int>();
-            foreach (IntPtr hWnd in windows)
-            {
-                Native.GetWindowThreadProcessId(hWnd, out uint pid);
-                if (pid != 0)
-                    pids.Add((int)pid);
-                log("向 WeGame 窗口发送 WM_CLOSE：" + hWnd);
-                Native.PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-            }
-
-            for (int i = 0; i < LauncherCloseWaitSeconds * 2; i++)
-            {
-                Thread.Sleep(500);
-                if (FindWeGameWindows().Count == 0 && !IsAnyProcessAlive(pids))
-                {
-                    log("WeGame 已关闭");
-                    return;
-                }
-            }
-
-            // WeGame 关闭按钮通常会最小化到托盘而不是退出，因此这里补一次结束进程（仅启动器，不影响已关闭的游戏）。
+            // 只按进程判断是否还在运行：WeGame 启动游戏后常常缩到托盘，可见窗口消失但进程仍然存活。
             string processName = "wegame";
             if (!string.IsNullOrEmpty(state.LauncherPath))
             {
@@ -208,31 +256,74 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
                 if (!string.IsNullOrEmpty(name))
                     processName = name;
             }
-            log("WeGame 未退出（可能最小化到了托盘），结束启动器进程：" + processName);
-            foreach (int pid in pids)
-                KillProcess(pid, log);
-            foreach (string name in new[] { processName, "wegame_env" })
+            string[] processNames = new[] { processName, "wegame_env" };
+
+            List<IntPtr> windows = FindWeGameWindows();
+            var windowPids = new HashSet<int>();
+            foreach (IntPtr hWnd in windows)
             {
-                foreach (Process process in Process.GetProcessesByName(name))
-                    KillProcess(process.Id, log);
+                Native.GetWindowThreadProcessId(hWnd, out uint pid);
+                if (pid != 0)
+                    windowPids.Add((int)pid);
+                log("向 WeGame 窗口发送 WM_CLOSE：" + hWnd);
+                Native.PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
+
+            var processPids = FindProcessIds(processNames);
+            foreach (int pid in windowPids)
+                processPids.Add(pid);
+            if (windows.Count == 0 && processPids.Count == 0)
+            {
+                log("未检测到 WeGame 进程，跳过关闭启动器");
+                return;
+            }
+
+            if (windows.Count > 0)
+                log("已向 " + windows.Count + " 个 WeGame 窗口发送 WM_CLOSE，等待退出（最多 " + LauncherCloseWaitSeconds + " 秒）");
+            else
+                log("未找到 WeGame 窗口（可能已最小化到托盘），等待进程退出（最多 " + LauncherCloseWaitSeconds + " 秒）");
+
+            for (int i = 0; i < LauncherCloseWaitSeconds * 2; i++)
+            {
+                Thread.Sleep(500);
+                if (FindWeGameWindows().Count == 0 && FindProcessIds(processNames).Count == 0)
+                {
+                    log("WeGame 已关闭");
+                    return;
+                }
+            }
+
+            // WeGame 关闭按钮通常会最小化到托盘而不是退出，因此这里补一次结束进程（仅启动器，不影响已关闭的游戏）。
+            log("WeGame 未退出（可能最小化到了托盘），结束启动器进程：" + processName);
+            foreach (int pid in processPids)
+                KillProcess(pid, log);
+            foreach (int pid in FindProcessIds(processNames))
+                KillProcess(pid, log);
+
+            if (FindProcessIds(processNames).Count == 0)
+                log("WeGame 已结束");
+            else
+                log("仍有 WeGame 进程未结束，请手动关闭或以管理员身份运行工具");
         }
 
-        private static bool IsAnyProcessAlive(HashSet<int> pids)
+        private static HashSet<int> FindProcessIds(string[] names)
         {
-            foreach (int pid in pids)
+            var pids = new HashSet<int>();
+            foreach (string name in names)
             {
                 try
                 {
-                    Process process = Process.GetProcessById(pid);
-                    if (!process.HasExited)
-                        return true;
+                    foreach (Process process in Process.GetProcessesByName(name))
+                    {
+                        pids.Add(process.Id);
+                        process.Dispose();
+                    }
                 }
                 catch
                 {
                 }
             }
-            return false;
+            return pids;
         }
 
         private static void KillProcess(int pid, Action<string> log)
@@ -256,7 +347,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
             var result = new List<IntPtr>();
             Native.EnumWindows((hWnd, lParam) =>
             {
-                if (Native.GetClassName(hWnd) == WeGameClass && Native.GetWindowText(hWnd) == WeGameTitle && Native.IsWindowVisible(hWnd))
+                if (Native.GetClassName(hWnd) == WeGameClass && Native.GetWindowText(hWnd) == WeGameTitle)
                     result.Add(hWnd);
                 return true;
             }, IntPtr.Zero);

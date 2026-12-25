@@ -1,5 +1,11 @@
 {
     "打开启动器并启动游戏-任务开始": {
-        "action": "DoNothing"
+        "action": {
+            "type": "Custom",
+            "param": {
+                "custom_action": "MaaKesLauncherLog",
+                "custom_action_param": {}
+            }
+        }
     }
 }
