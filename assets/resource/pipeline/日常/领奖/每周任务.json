@@ -95,38 +95,6 @@
             "[JumpBack]领奖-每周任务-点击进入每周任务"
         ]
     },
-    "领奖-每周任务-进度奖励可领取": {
-        "recognition": {
-            "type": "TemplateMatch",
-            "param": {
-                "roi": [
-                    478,
-                    202,
-                    691,
-                    69
-                ],
-                "threshold": 0.95,
-                "template": [
-                    "日常/领奖/每周任务/进度奖励可领取.png"
-                ]
-            }
-        },
-        "action": {
-            "type": "Click",
-            "param": {
-                "target_offset": [
-                    -44,
-                    -99,
-                    90,
-                    27
-                ]
-            }
-        },
-        "next": [
-            "领奖-每周任务-奖励确认",
-            "领奖-每周任务-进度奖励可领取"
-        ]
-    },
     "领奖-每周任务-可领取进度": {
         "recognition": {
             "type": "TemplateMatch",
@@ -144,37 +112,6 @@
         },
         "action": "Click",
         "post_delay": 500
-    },
-    "领奖-每周任务-奖励确认": {
-        "recognition": {
-            "type": "TemplateMatch",
-            "param": {
-                "roi": [
-                    59,
-                    314,
-                    1192,
-                    117
-                ],
-                "template": [
-                    "日常/领奖/每周任务/奖励获得确认.png"
-                ]
-            }
-        },
-        "action": {
-            "type": "Click",
-            "param": {
-                "target": [
-                    612,
-                    547,
-                    158,
-                    92
-                ]
-            }
-        },
-        "next": [
-            "领奖-每周任务-无可领取进度",
-            "领奖-每周任务-奖励确认"
-        ]
     },
     "领奖-每周任务-无可领取进度": {
         "recognition": {
@@ -207,11 +144,78 @@
         },
         "post_delay": 500,
         "next": [
+            "领奖-每周任务-进度奖励可领取",
             "领奖-任务开始层",
             "已进入首页",
             "[JumpBack]通用-回首页",
             "[JumpBack]通用-点击叉叉",
             "[JumpBack]黑屏计数"
         ]
+    },
+    "领奖-每周任务-进度奖励可领取": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    478,
+                    202,
+                    691,
+                    69
+                ],
+                "threshold": 0.95,
+                "template": [
+                    "日常/领奖/每周任务/进度奖励可领取.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target_offset": [
+                    -44,
+                    -99,
+                    90,
+                    27
+                ]
+            }
+        },
+        "next": [
+            "领奖-每周任务-奖励确认",
+            "领奖-每周任务-进度奖励可领取"
+        ]
+    },
+    "领奖-每周任务-奖励确认": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    59,
+                    314,
+                    1192,
+                    117
+                ],
+                "template": [
+                    "日常/领奖/每周任务/奖励获得确认.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    612,
+                    547,
+                    158,
+                    92
+                ]
+            }
+        },
+        "next": [
+            "领奖-每周任务-无可领取进度",
+            "领奖-每周任务-奖励确认"
+        ]
+    },
+    "领奖-每周任务-可领取奖励": {
+        "recognition": {}
     }
 }
