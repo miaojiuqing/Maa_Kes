@@ -100,6 +100,15 @@
                             "package": "com.smilegate.chaoszero.stove.google"
                         }
                     }
+                },
+                {
+                    "name": "奇游空间",
+                    "pipeline_override": {
+                        "进游戏-任务开始层": {
+                            "action": "StartApp",
+                            "package": "com.qeeyou.app.accelerator"
+                        }
+                    }
                 }
             ]
         }
