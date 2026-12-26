@@ -63,6 +63,7 @@
                 {
                     "name": "Yes",
                     "option": [
+                        "加速器启动",
                         "模拟器包名启动"
                     ]
                 },
@@ -71,6 +72,31 @@
                     "pipeline_override": {
                         "进游戏-任务开始层": {
                             "action": "DoNothing"
+                        }
+                    }
+                }
+            ]
+        },
+        "加速器启动": {
+            "type": "switch",
+            "description": "仅适用于启动即加速的加速器",
+            "cases": [
+                {
+                    "name": "Yes",
+                    "pipeline_override": {
+                        "进游戏-加速器包名启动": {
+                            "enabled": true
+                        }
+                    },
+                    "option": [
+                        "选择加速器"
+                    ]
+                },
+                {
+                    "name": "No",
+                    "pipeline_override": {
+                        "进游戏-加速器包名启动": {
+                            "enabled": false
                         }
                     }
                 }
@@ -107,6 +133,21 @@
                         "进游戏-任务开始层": {
                             "action": "StartApp",
                             "package": "com.qeeyou.app.accelerator"
+                        }
+                    }
+                }
+            ]
+        },
+        "选择加速器": {
+            "label": "加速器名称",
+            "type": "select",
+            "cases": [
+                {
+                    "name": "加速器-OurPlay",
+                    "label": "OurPlay",
+                    "pipeline_override": {
+                        "进游戏-加速器包名启动": {
+                            "package": "com.excean.gspace"
                         }
                     }
                 }

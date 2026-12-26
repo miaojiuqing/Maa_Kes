@@ -99,6 +99,7 @@
     "进游戏-任务开始层": {
         "action": "DoNothing",
         "next": [
+            "[JumpBack]进游戏-加速器包名启动",
             "[JumpBack]进游戏-点击领取签到奖励",
             "[JumpBack]通用-点击屏幕",
             "进游戏-已进入首页",
@@ -109,6 +110,16 @@
             "[JumpBack]黑屏计数",
             "[JumpBack]进游戏-息屏点击"
         ]
+    },
+    "进游戏-加速器包名启动": {
+        "max_hit": 2,
+        "enabled": false,
+        "action": {
+            "type": "StartApp",
+            "param": {
+                "package": "com.excean.gspace"
+            }
+        }
     },
     "进游戏-已进入首页": {
         "recognition": {
