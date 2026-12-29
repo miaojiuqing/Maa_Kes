@@ -170,6 +170,29 @@ jobs:
           python ./install.py ${{ needs.meta.outputs.tag }} ${{ matrix.os }} ${{ matrix.arch }}
           cd ..
 
+      - name: Set up Node.js for resedit
+        if: matrix.os == 'win'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Rename Windows main executable
+        if: matrix.os == 'win'
+        shell: bash
+        run: python ./tools/rename_main_executable.py
+
+      - name: Set Windows executable icon
+        if: matrix.os == 'win'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=install/Maa_Kes.exe
+          npx --yes resedit-cli@3.1.1 "$exe" "$exe.new" \
+            --delete-icon --delete-groupicon \
+            --icon "1,assets/resource/image/logo.ico" \
+            --ignore-signed --lang 0
+          mv -f "$exe.new" "$exe"
+
       - uses: actions/upload-artifact@v4
         with:
           name: MaaKes-${{ matrix.os }}-${{ matrix.arch }}
