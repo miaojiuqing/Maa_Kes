@@ -76,12 +76,12 @@ internal static class Program
             InitLog();
             Log("启动器启动，工作目录=" + Directory.GetCurrentDirectory() + "，根目录=" + RootDir);
             Log("启动方式=" + options.Mode + "，启动器路径=" + options.LauncherPath + "，游戏路径=" + options.GamePath);
-            if (!TaskSelectionGate.IsStartTaskRequestedByUser(out string triggerReason))
+            if (!TaskSelectionGate.IsStartTaskRequested(out string triggerReason))
             {
-                Log("未检测到用户点击「开始任务」（" + triggerReason + "），跳过启动（本程序只在手动执行任务时启动游戏）");
+                Log("未检测到「打开启动器并启动游戏」的任务启动请求（" + triggerReason + "），跳过启动（本程序只在执行该任务时启动游戏）");
                 return 0;
             }
-            Log("检测到用户已点击开始任务并勾选了「打开启动器并启动游戏」，开始执行启动流程");
+            Log("检测到任务队列正在执行且包含「打开启动器并启动游戏」，开始执行启动流程");
             Native.SetProcessDPIAware();
             LogWindow.Start();
             string nativeRid = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
@@ -132,13 +132,15 @@ internal static class TaskSelectionGate
     internal const string TaskName = "打开启动器并启动游戏";
 
     /// <summary>
-    /// 判断本次 pretask 是否由用户手动点击「开始任务」触发。
-    /// MFA 在启动后自动刷新设备（以及资源更新后的自动重启）也会拉起任务链并执行 pretask，
-    /// 这种自动触发在日志里没有「用户操作：启动任务」记录，因此必须结合 MFA 日志判断。
-    /// 判定条件：MFA 最近一条「用户操作：启动任务」的时间落在启动器进程启动前的很短窗口内，
-    /// 且 selectedTasks 包含「打开启动器并启动游戏」，且该次点击没有被忽略。
+    /// 判断本次 pretask 是否来自一次真正的任务队列执行（且队列中包含「打开启动器并启动游戏」）。
+    /// 旧版只认 UI 的「用户操作：启动任务」日志：手动点击时可用，但 AUTO-MAS 等外部工具
+    /// 直接触发任务队列时不会写这条 UI 日志，启动器会被误判跳过，游戏没启动，连接必然失败。
+    /// MFA 启动后自动刷新设备也会初始化控制器并执行 pretask，但这条路径不会写
+    /// 「准备执行任务队列」，因此改为以任务队列日志为准：
+    /// 最近一次「准备执行任务队列」落在本进程启动窗口内、队列合并的任务里有
+    /// 「打开启动器并启动游戏」，且该队列之后只执行过一次 LaunchGamePC 的 pretask。
     /// </summary>
-    public static bool IsStartTaskRequestedByUser(out string reason)
+    public static bool IsStartTaskRequested(out string reason)
     {
         reason = "";
         DateTime processStart;
@@ -159,40 +161,58 @@ internal static class TaskSelectionGate
                 return false;
             }
             List<string> lines = ReadTailLines(logFile, 50000);
-            DateTime? sessionStart = FindSessionStart(lines);
+            int queueIndex = -1;
             for (int i = lines.Count - 1; i >= 0; i--)
             {
-                string line = lines[i];
-                if (!line.Contains("[src=UI][op=StartTask]") || !line.Contains("用户操作：启动任务") || !line.Contains("selectedTasks="))
-                    continue;
-                bool ignored = i + 1 < lines.Count &&
-                               lines[i + 1].Contains("[op=StartTask]") &&
-                               lines[i + 1].Contains("任务启动请求已忽略");
-                if (ignored)
-                    continue;
-                if (!TryParseTimestamp(line, out DateTime clickedAt))
-                    continue;
-                if (sessionStart.HasValue && clickedAt < sessionStart.Value)
+                if (lines[i].Contains("准备执行任务队列", StringComparison.Ordinal))
                 {
-                    reason = "最近一次点击开始任务在 " + clickedAt.ToString("HH:mm:ss") + "，早于本次 MFA 启动（上一次会话的点击记录）";
-                    return false;
+                    queueIndex = i;
+                    break;
                 }
-                if (clickedAt < processStart.AddSeconds(-30) || clickedAt > processStart.AddSeconds(5))
-                {
-                    reason = "最近一次点击开始任务在 " + clickedAt.ToString("HH:mm:ss") + "，不在本次启动窗口内";
-                    return false;
-                }
-                if (!ExtractSelectedTasks(line).Contains(TaskName))
-                {
-                    reason = "最近一次点击开始任务时未勾选「" + TaskName + "」";
-                    return false;
-                }
-                return true;
             }
-            if (attempt < 2)
-                Thread.Sleep(400);
+            if (queueIndex < 0)
+            {
+                if (attempt < 2)
+                {
+                    Thread.Sleep(400);
+                    continue;
+                }
+                reason = "MFA 日志中没有任务队列启动记录（可能是打开软件或刷新设备自动触发的连接）";
+                return false;
+            }
+            if (!TryParseTimestamp(lines[queueIndex], out DateTime queuedAt))
+            {
+                reason = "无法解析最近一次任务队列的日志时间";
+                return false;
+            }
+            if (queuedAt < processStart.AddSeconds(-60) || queuedAt > processStart.AddSeconds(5))
+            {
+                reason = "最近一次任务队列启动在 " + queuedAt.ToString("HH:mm:ss") + "，不在本次启动窗口内";
+                return false;
+            }
+            bool includesLauncherTask = false;
+            int pretaskCount = 0;
+            for (int i = queueIndex + 1; i < lines.Count; i++)
+            {
+                string line = lines[i];
+                if (line.Contains("任务管线合并", StringComparison.Ordinal) &&
+                    line.Contains(TaskName, StringComparison.Ordinal))
+                    includesLauncherTask = true;
+                if (line.Contains("执行 pretask：LaunchGamePC", StringComparison.Ordinal))
+                    pretaskCount++;
+            }
+            if (!includesLauncherTask)
+            {
+                reason = "最近一次任务队列中没有勾选「" + TaskName + "」";
+                return false;
+            }
+            if (pretaskCount != 1)
+            {
+                reason = "最近一次任务队列之后执行了 " + pretaskCount + " 次启动前预任务（可能混入了刷新设备等自动触发的连接）";
+                return false;
+            }
+            return true;
         }
-        reason = "MFA 日志中未找到用户点击「开始任务」的记录（可能是打开软件或刷新设备自动触发的任务）";
         return false;
     }
 
@@ -211,23 +231,6 @@ internal static class TaskSelectionGate
         {
             return null;
         }
-    }
-
-    /// <summary>
-    /// 查找日志中最近一次 MFA 启动标记「正在加载配置列表」的时间。
-    /// MFA 的日志文件按天命名，同一文件会跨多次软件启动，必须排除上一次会话残留的开始任务记录。
-    /// </summary>
-    private static DateTime? FindSessionStart(List<string> lines)
-    {
-        for (int i = lines.Count - 1; i >= 0; i--)
-        {
-            string line = lines[i];
-            if (!line.Contains("正在加载配置列表"))
-                continue;
-            if (TryParseTimestamp(line, out DateTime start))
-                return start;
-        }
-        return null;
     }
 
     private static List<string> ReadTailLines(string file, int maxLines)
@@ -264,22 +267,6 @@ internal static class TaskSelectionGate
         return DateTime.TryParseExact(text, "yyyy-MM-dd HH:mm:ss.fff",
             System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out timestamp);
-    }
-
-    private static List<string> ExtractSelectedTasks(string line)
-    {
-        var tasks = new List<string>();
-        int marker = line.IndexOf("selectedTasks=", StringComparison.Ordinal);
-        if (marker < 0)
-            return tasks;
-        int open = line.IndexOf('[', marker);
-        int close = line.LastIndexOf(']');
-        if (open < 0 || close <= open)
-            return tasks;
-        string content = line.Substring(open + 1, close - open - 1);
-        foreach (string item in content.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-            tasks.Add(item.Trim());
-        return tasks;
     }
 
     /// <summary>
