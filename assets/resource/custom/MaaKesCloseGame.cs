@@ -87,12 +87,9 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         finally
         {
             CloseLogWindow.Finish();
+            PauseLiveViewForTaskCompletion();
         }
     }
-
-    private static MethodInfo LogAddMethod;
-    private static object LogProcessor;
-    private static bool LogLookupDone;
 
     // 同时写入控制台与 MFAAvalonia 右下角日志栏（自定义动作运行在 MFA 进程内，可通过反射调用 MaaProcessor.AddLog）。
     private static void Log(string message)
@@ -101,17 +98,68 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         CloseLogWindow.Append("[" + DateTime.Now.ToString("HH:mm:ss") + "] " + message);
         try
         {
-            if (!LogLookupDone)
-            {
-                LogLookupDone = true;
-                LogAddMethod = FindAddLogMethod(out LogProcessor);
-            }
-            if (LogAddMethod != null && LogProcessor != null)
-                LogAddMethod.Invoke(LogProcessor, new object[] { "关闭游戏：" + message, "", "Regular", true, true, false });
+            MethodInfo addLog = FindAddLogMethod(out object processor);
+            if (addLog != null && processor != null)
+                addLog.Invoke(processor, new object[] { "关闭游戏：" + message, "", "Regular", true, true, false });
         }
         catch
         {
         }
+    }
+
+    private static object FindProcessorManager()
+    {
+        try
+        {
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name != "MFAAvalonia.Core")
+                    continue;
+                Type managerType = assembly.GetType("MFAAvalonia.Extensions.MaaFW.MaaProcessorManager");
+                if (managerType == null)
+                    continue;
+                PropertyInfo instanceProperty = managerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+                object manager = instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+                if (manager != null)
+                    return manager;
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    // MaaProcessorManager.Current 只是当前选中的配置页，不一定是正在执行任务的配置。
+    // 优先取 IsTaskRunActive == true 的处理器，界面当前任务的日志栏才能看到这些日志。
+    private static object FindActiveProcessor(object manager, object fallback)
+    {
+        try
+        {
+            PropertyInfo instancesProperty = manager.GetType().GetProperty("Instances", BindingFlags.Public | BindingFlags.Instance);
+            if (instancesProperty != null && instancesProperty.GetValue(manager, null) is System.Collections.IEnumerable instances)
+            {
+                object firstActive = null;
+                foreach (object candidate in instances)
+                {
+                    if (candidate == null)
+                        continue;
+                    PropertyInfo activeProperty = candidate.GetType().GetProperty("IsTaskRunActive", BindingFlags.Public | BindingFlags.Instance);
+                    if (activeProperty == null || !(activeProperty.GetValue(candidate, null) is bool active) || !active)
+                        continue;
+                    if (ReferenceEquals(candidate, fallback))
+                        return candidate;
+                    if (firstActive == null)
+                        firstActive = candidate;
+                }
+                if (firstActive != null)
+                    return firstActive;
+            }
+        }
+        catch
+        {
+        }
+        return fallback;
     }
 
     private static MethodInfo FindAddLogMethod(out object processor)
@@ -119,20 +167,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         processor = null;
         try
         {
-            Type managerType = null;
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (assembly.GetName().Name != "MFAAvalonia.Core")
-                    continue;
-                managerType = assembly.GetType("MFAAvalonia.Extensions.MaaFW.MaaProcessorManager");
-                if (managerType != null)
-                    break;
-            }
-            if (managerType == null)
-                return null;
-
-            PropertyInfo instanceProperty = managerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
-            object manager = instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+            object manager = FindProcessorManager();
             if (manager == null)
                 return null;
 
@@ -140,9 +175,9 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
             object current = currentProperty == null ? null : currentProperty.GetValue(manager, null);
             if (current == null)
                 return null;
-            processor = current;
+            processor = FindActiveProcessor(manager, current);
 
-            foreach (MethodInfo method in current.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            foreach (MethodInfo method in processor.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (method.Name != "AddLog")
                     continue;
@@ -162,6 +197,113 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         }
         processor = null;
         return null;
+    }
+
+    // 通过界面当前配置页（Instances.InstanceTabBarViewModel.ActiveTab）判断 ViewModel 是否还在前台。
+    // MaaProcessorManager.Current 与正在跑任务的配置可能不同，不能拿它决定是否恢复 LiveView。
+    // 返回 null 表示取不到活动标签（旧版 MFA），由调用方退回用 Current 判断。
+    private static bool? IsViewModelOnActiveTab(object viewModel)
+    {
+        try
+        {
+            object manager = FindProcessorManager();
+            if (manager == null)
+                return null;
+            Type instancesType = manager.GetType().Assembly.GetType("MFAAvalonia.Helper.Instances");
+            if (instancesType == null)
+                return null;
+            PropertyInfo tabBarProperty = instancesType.GetProperty("InstanceTabBarViewModel", BindingFlags.Public | BindingFlags.Static);
+            object tabBar = tabBarProperty == null ? null : tabBarProperty.GetValue(null, null);
+            if (tabBar == null)
+                return null;
+            object activeTab = tabBar.GetType().GetProperty("ActiveTab", BindingFlags.Public | BindingFlags.Instance)?.GetValue(tabBar, null);
+            if (activeTab == null)
+                return false;
+            object activeViewModel = activeTab.GetType().GetProperty("TaskQueueViewModel", BindingFlags.Public | BindingFlags.Instance)?.GetValue(activeTab, null);
+            if (activeViewModel == null)
+                return null;
+            return ReferenceEquals(activeViewModel, viewModel);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // MFAAvalonia 在任务正常结束、断开连接后，LiveView 的定时器还会补记一条“截图超时，已断开连接”
+    // （所有任务都有，不是关闭动作失败）。不改 MFA 程序的前提下：在关闭动作即将返回时暂停本配置的
+    // LiveView 定时器，等整轮任务收尾（IsTaskRunActive 变 false）再恢复，避免断连瞬间的在途截图触发误报。
+    private static void PauseLiveViewForTaskCompletion()
+    {
+        try
+        {
+            object manager = FindProcessorManager();
+            if (manager == null)
+                return;
+            PropertyInfo currentProperty = manager.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
+            object current = currentProperty == null ? null : currentProperty.GetValue(manager, null);
+            object processor = FindActiveProcessor(manager, current);
+            if (processor == null)
+                return;
+            PropertyInfo viewModelProperty = processor.GetType().GetProperty("ViewModel", BindingFlags.Public | BindingFlags.Instance);
+            object viewModel = viewModelProperty == null ? null : viewModelProperty.GetValue(processor, null);
+            if (viewModel == null)
+                return;
+            MethodInfo pause = viewModel.GetType().GetMethod("PauseLiveView", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            MethodInfo resume = viewModel.GetType().GetMethod("ResumeLiveView", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            if (pause == null || resume == null)
+                return;
+            pause.Invoke(viewModel, null);
+
+            var resumer = new Thread(() =>
+            {
+                try
+                {
+                    PropertyInfo activeProperty = processor.GetType().GetProperty("IsTaskRunActive", BindingFlags.Public | BindingFlags.Instance);
+                    Stopwatch clock = Stopwatch.StartNew();
+                    // 正常情况任务结束后一两秒内 IsTaskRunActive 变 false；上限 15 秒是
+                    // 防止「关闭游戏」不是队列最后一个任务时长时间没有实时画面。
+                    while (clock.ElapsedMilliseconds < 15000)
+                    {
+                        Thread.Sleep(100);
+                        if (activeProperty == null || !(activeProperty.GetValue(processor, null) is bool active) || !active)
+                            break;
+                    }
+                    Thread.Sleep(400); // 等 MFA 的 Stop/断连日志走完再恢复实时画面
+                    bool? onActiveTab = IsViewModelOnActiveTab(viewModel);
+                    if (onActiveTab == false)
+                        return; // 用户已切到其它配置页，不能把旧配置的 LiveView 再启动
+                    if (onActiveTab == null)
+                    {
+                        // 旧版 MFA 没有 Instances.InstanceTabBarViewModel 时才退回 Current 判断。
+                        object latestManager = FindProcessorManager();
+                        PropertyInfo latestCurrentProperty = latestManager == null ? null : latestManager.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
+                        object latestCurrent = latestCurrentProperty == null ? null : latestCurrentProperty.GetValue(latestManager, null);
+                        if (!ReferenceEquals(latestCurrent, processor))
+                            return;
+                    }
+                    // 清掉停止任务期间可能累积的「截图失败待记录」标记，避免恢复后补报旧错误。
+                    try
+                    {
+                        MethodInfo reset = processor.GetType().GetMethod("ResetScreencapFailureLogFlags", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                        reset?.Invoke(processor, null);
+                    }
+                    catch
+                    {
+                    }
+                    resume.Invoke(viewModel, null);
+                }
+                catch
+                {
+                }
+            });
+            resumer.IsBackground = true;
+            resumer.Name = "MaaKesLiveViewResume";
+            resumer.Start();
+        }
+        catch
+        {
+        }
     }
 
     private static bool CloseGameGracefully()
@@ -349,10 +491,19 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
             try
             {
                 using Process process = Process.GetProcessById(pid);
+                string processName = process.ProcessName;
                 if (process.HasExited)
                     return;
                 process.Kill(true);
-                log("已结束进程：" + process.ProcessName + "(" + pid + ")");
+                log("已结束进程：" + processName + "(" + pid + ")");
+            }
+            catch (ArgumentException)
+            {
+                // 进程可能已被父进程的 Kill(true) 连带结束，或刚好在检查之前退出，不算失败。
+            }
+            catch (InvalidOperationException)
+            {
+                // 进程在检查或 Kill 之前已经退出。
             }
             catch (Exception exception)
             {

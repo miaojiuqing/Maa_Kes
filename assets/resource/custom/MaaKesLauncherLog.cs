@@ -150,20 +150,7 @@ public sealed class MaaKesLauncherLog : IMaaCustomAction
         processor = null;
         try
         {
-            Type managerType = null;
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                if (assembly.GetName().Name != "MFAAvalonia.Core")
-                    continue;
-                managerType = assembly.GetType("MFAAvalonia.Extensions.MaaFW.MaaProcessorManager");
-                if (managerType != null)
-                    break;
-            }
-            if (managerType == null)
-                return null;
-
-            PropertyInfo instanceProperty = managerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
-            object manager = instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+            object manager = FindProcessorManager();
             if (manager == null)
                 return null;
 
@@ -171,9 +158,9 @@ public sealed class MaaKesLauncherLog : IMaaCustomAction
             object current = currentProperty == null ? null : currentProperty.GetValue(manager, null);
             if (current == null)
                 return null;
-            processor = current;
+            processor = FindActiveProcessor(manager, current);
 
-            foreach (MethodInfo method in current.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            foreach (MethodInfo method in processor.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (method.Name != "AddLog")
                     continue;
@@ -193,5 +180,60 @@ public sealed class MaaKesLauncherLog : IMaaCustomAction
         }
         processor = null;
         return null;
+    }
+
+    private static object FindProcessorManager()
+    {
+        try
+        {
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.GetName().Name != "MFAAvalonia.Core")
+                    continue;
+                Type managerType = assembly.GetType("MFAAvalonia.Extensions.MaaFW.MaaProcessorManager");
+                if (managerType == null)
+                    continue;
+                PropertyInfo instanceProperty = managerType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+                object manager = instanceProperty == null ? null : instanceProperty.GetValue(null, null);
+                if (manager != null)
+                    return manager;
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    // MaaProcessorManager.Current 是当前选中的配置页，不一定是正在执行任务的配置；
+    // 优先取 IsTaskRunActive == true 的处理器，日志才会进入当前任务的界面日志栏。
+    private static object FindActiveProcessor(object manager, object fallback)
+    {
+        try
+        {
+            PropertyInfo instancesProperty = manager.GetType().GetProperty("Instances", BindingFlags.Public | BindingFlags.Instance);
+            if (instancesProperty != null && instancesProperty.GetValue(manager, null) is System.Collections.IEnumerable instances)
+            {
+                object firstActive = null;
+                foreach (object candidate in instances)
+                {
+                    if (candidate == null)
+                        continue;
+                    PropertyInfo activeProperty = candidate.GetType().GetProperty("IsTaskRunActive", BindingFlags.Public | BindingFlags.Instance);
+                    if (activeProperty == null || !(activeProperty.GetValue(candidate, null) is bool active) || !active)
+                        continue;
+                    if (ReferenceEquals(candidate, fallback))
+                        return candidate;
+                    if (firstActive == null)
+                        firstActive = candidate;
+                }
+                if (firstActive != null)
+                    return firstActive;
+            }
+        }
+        catch
+        {
+        }
+        return fallback;
     }
 }
