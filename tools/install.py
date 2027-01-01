@@ -133,8 +133,10 @@ def install_resource():
 
 
 def install_launcher():
-    # PC 启动器（pretask）只随 Windows 包发布；MFAAvalonia 的 pretask 相对路径基于
-    # ResourceBase（<安装根>/resource/base），所以放到 resource/base/launcher 下。
+    # PC 启动器（pretask）只随 Windows 包发布。
+    # MFAAvalonia 按 ResourceBase（<安装根>/resource/base）解析 pretask.exec 的相对路径；
+    # AUTO-MAS 导入 MFW 托管时按 interface.json 所在目录（<安装根>）校验声明的路径。
+    # 两处各放一份同一份构建产物（跳过调试符号），两种启动方式都能找到。
     if os_name != "win":
         return
     launcher_src = working_dir / "launcher-build"
@@ -142,11 +144,16 @@ def install_launcher():
         print("Please build the PC launcher to 'launcher-build' first.")
         print('请先构建 PC 启动器到 "launcher-build"。')
         sys.exit(1)
-    shutil.copytree(
-        launcher_src,
+    for target in (
         install_path / "resource" / "base" / "launcher",
-        dirs_exist_ok=True,
-    )
+        install_path / "launcher",
+    ):
+        shutil.copytree(
+            launcher_src,
+            target,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("*.pdb"),
+        )
 
 
 def install_chores():
