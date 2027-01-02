@@ -19,14 +19,15 @@
             }
         },
         "next": [
+            "[JumpBack]通用战斗-手中仍有可用卡牌",
             "通用战斗-检查卡牌位置_崩溃",
             "通用战斗-检查卡牌位置_强化",
             "通用战斗-检查卡牌位置_技能",
             "通用战斗-检查卡牌位置_攻击",
             "通用战斗-检查卡牌位置_异常",
             "通用战斗-检查卡牌位置_诅咒",
+            "通用战斗-无可发动卡牌",
             "通用战斗-检查不到怪物",
-            "[JumpBack]通用战斗-手中仍有可用卡牌",
             "通用战斗-费用消耗至0"
         ]
     },
@@ -50,15 +51,60 @@
             }
         },
         "next": [
+            "[JumpBack]通用战斗-手中仍有可用卡牌",
             "通用战斗-检查卡牌位置_崩溃",
             "通用战斗-检查卡牌位置_强化",
             "通用战斗-检查卡牌位置_技能",
             "通用战斗-检查卡牌位置_攻击",
             "通用战斗-检查卡牌位置_异常",
             "通用战斗-检查卡牌位置_诅咒",
+            "通用战斗-无可发动卡牌",
             "通用战斗-检查不到怪物",
-            "[JumpBack]通用战斗-手中仍有可用卡牌",
             "通用战斗-费用消耗至0"
+        ]
+    },
+    "通用战斗-无可发动卡牌": {
+        "inverse": true,
+        "recognition": {
+            "type": "NeuralNetworkDetect",
+            "param": {
+                "model": "battle.onnx",
+                "labels": [
+                    "monster", //怪物_0
+                    "kp_Attack", //攻击_1
+                    "kp_better", //强化_2
+                    "kp_skill", //技能_3
+                    "kp_curse", //诅咒_4
+                    "kp_san", //崩溃_5
+                    "kp_abnormal" //异常_6
+                ],
+                "expected": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    1110,
+                    598,
+                    57,
+                    54
+                ]
+            }
+        },
+        "post_delay": 800,
+        "next": [
+            "[JumpBack]通用战斗-手中仍有可用卡牌",
+            "通用战斗-检查怪物位置",
+            "通用战斗-检查不到怪物",
+            "通用战斗-无可发动卡牌"
         ]
     },
     "通用战斗-费用消耗至0": {
@@ -88,7 +134,9 @@
                 ]
             }
         },
+        "post_delay": 800,
         "next": [
+            "[JumpBack]通用战斗-手中仍有可用卡牌",
             "通用战斗-检查怪物位置",
             "通用战斗-检查不到怪物",
             "通用战斗-费用消耗至0"
@@ -99,10 +147,10 @@
             "type": "TemplateMatch",
             "param": {
                 "roi": [
-                    596,
-                    222,
-                    114,
-                    72
+                    540,
+                    220,
+                    200,
+                    75
                 ],
                 "template": [
                     "战斗/仍有可用卡牌.png"
@@ -113,14 +161,14 @@
             "type": "Click",
             "param": {
                 "target": [
-                    324,
-                    421,
-                    228,
-                    32
+                    700,
+                    415,
+                    280,
+                    40
                 ]
             }
         },
-        "post_delay": 1500
+        "post_delay": 1000
     },
     "通用战斗-检查不到怪物": {
         "inverse": true,
@@ -147,13 +195,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     1
                 ]
@@ -162,13 +205,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_攻击",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
@@ -189,13 +238,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     2
                 ]
@@ -207,13 +251,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_强化",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
@@ -231,13 +281,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     3
                 ]
@@ -257,13 +302,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_技能",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
@@ -273,13 +324,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     4
                 ]
@@ -299,13 +345,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_诅咒",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
@@ -315,13 +367,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     5
                 ]
@@ -341,13 +388,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_崩溃",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
@@ -357,13 +410,8 @@
         "recognition": {
             "type": "NeuralNetworkDetect",
             "param": {
-                "roi": [
-                    0,
-                    0,
-                    1280,
-                    612
-                ],
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "expected": [
                     6
                 ]
@@ -383,13 +431,19 @@
         "action": {
             "type": "Swipe",
             "param": {
-                "begin": "通用战斗-检查卡牌位置_异常",
+                "begin": true,
+                "begin_offset": [
+                    -5,
+                    30,
+                    1,
+                    50
+                ],
                 "end": "通用战斗-检查怪物位置",
                 "end_offset": [
-                    -10,
-                    55,
-                    -3,
-                    15
+                    0,
+                    100,
+                    1,
+                    50
                 ],
                 "end_hold": 250
             }
