@@ -464,10 +464,10 @@
             "type": "TemplateMatch",
             "param": {
                 "roi": [
-                    596,
-                    222,
-                    114,
-                    72
+                    540,
+                    220,
+                    200,
+                    75
                 ],
                 "template": [
                     "战斗/仍有可用卡牌.png"
@@ -499,6 +499,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
@@ -544,6 +545,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
@@ -592,6 +594,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
@@ -640,6 +643,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
@@ -688,6 +692,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
@@ -736,6 +741,7 @@
             "type": "NeuralNetworkDetect",
             "param": {
                 "model": "battle.onnx",
+                "order_by": "Random",
                 "labels": [
                     "monster", //怪物_0
                     "kp_Attack", //攻击_1
