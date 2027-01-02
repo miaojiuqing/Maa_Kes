@@ -81,7 +81,7 @@ internal static class Program
                 Log("未检测到「打开启动器并启动游戏」的任务启动请求（" + triggerReason + "），跳过启动（本程序只在执行该任务时启动游戏）");
                 return 0;
             }
-            Log("检测到任务队列正在执行且包含「打开启动器并启动游戏」，开始执行启动流程");
+            Log(triggerReason);
             Native.SetProcessDPIAware();
             LogWindow.Start();
             string nativeRid = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
@@ -132,17 +132,19 @@ internal static class TaskSelectionGate
     internal const string TaskName = "打开启动器并启动游戏";
 
     /// <summary>
-    /// 判断本次 pretask 是否来自一次真正的任务队列执行（且队列中包含「打开启动器并启动游戏」）。
-    /// 旧版只认 UI 的「用户操作：启动任务」日志：手动点击时可用，但 AUTO-MAS 等外部工具
-    /// 直接触发任务队列时不会写这条 UI 日志，启动器会被误判跳过，游戏没启动，连接必然失败。
-    /// MFA 启动后自动刷新设备也会初始化控制器并执行 pretask，但这条路径不会写
-    /// 「准备执行任务队列」，因此改为以任务队列日志为准：
-    /// 最近一次「准备执行任务队列」落在本进程启动窗口内、队列合并的任务里有
-    /// 「打开启动器并启动游戏」，且该队列之后只执行过一次 LaunchGamePC 的 pretask。
+    /// 判断本次启动是否应当执行。
+    /// PI 协议约定：宿主在开始执行任务时调用 pretask。因此除 MFAAvalonia 外默认信任调用，
+    /// 不按下游客户端名字建立白名单。
+    /// 只有 MFAAvalonia 会把 pretask 也用于启动软件/刷新设备时的连接检测，所以仅对它保留
+    /// 基于任务队列日志的门控：最近一次「准备执行任务队列」落在本进程启动窗口内、
+    /// 队列合并的任务里有「打开启动器并启动游戏」，且该队列之后只执行过一次
+    /// LaunchGamePC 的 pretask。
     /// </summary>
     public static bool IsStartTaskRequested(out string reason)
     {
         reason = "";
+        string clientName = Environment.GetEnvironmentVariable("PI_CLIENT_NAME") ?? "";
+        string interfaceVersion = Environment.GetEnvironmentVariable("PI_INTERFACE_VERSION") ?? "";
         DateTime processStart;
         try
         {
@@ -152,6 +154,23 @@ internal static class TaskSelectionGate
         {
             processStart = DateTime.Now;
         }
+
+        bool isMfa = string.Equals(clientName, "MFAAvalonia", StringComparison.OrdinalIgnoreCase);
+        if (!isMfa && clientName.Length == 0)
+        {
+            // 旧版 MFAAvalonia 不提供 PI_CLIENT_NAME。若最新 MFA 日志里这次的 pretask
+            // 记录刚刚写入，仍按 MFAAvalonia 处理并走日志门控。
+            isMfa = HasRecentMfaPretask(processStart);
+        }
+        if (!isMfa)
+        {
+            reason = "检测到 PI 宿主调用 pretask（PI_CLIENT_NAME=" +
+                (clientName.Length > 0 ? clientName : "未提供") +
+                (interfaceVersion.Length > 0 ? "，PI_INTERFACE_VERSION=" + interfaceVersion : "") +
+                "），按任务启动请求执行启动流程";
+            return true;
+        }
+
         for (int attempt = 0; attempt < 3; attempt++)
         {
             string? logFile = FindLatestLogFile();
@@ -211,7 +230,24 @@ internal static class TaskSelectionGate
                 reason = "最近一次任务队列之后执行了 " + pretaskCount + " 次启动前预任务（可能混入了刷新设备等自动触发的连接）";
                 return false;
             }
+            reason = "检测到任务队列正在执行且包含「" + TaskName + "」，开始执行启动流程";
             return true;
+        }
+        return false;
+    }
+
+    private static bool HasRecentMfaPretask(DateTime processStart)
+    {
+        string? logFile = FindLatestLogFile();
+        if (logFile == null)
+            return false;
+        List<string> lines = ReadTailLines(logFile, 50000);
+        for (int i = lines.Count - 1; i >= 0; i--)
+        {
+            if (!lines[i].Contains("执行 pretask：LaunchGamePC", StringComparison.Ordinal))
+                continue;
+            return TryParseTimestamp(lines[i], out DateTime invokedAt) &&
+                   invokedAt >= processStart.AddSeconds(-60) && invokedAt <= processStart.AddSeconds(5);
         }
         return false;
     }
