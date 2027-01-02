@@ -107,12 +107,15 @@
             "工具-自动推图-点击跳过按钮",
             "[JumpBack]工具-自动推图-分支选择",
             "工具-自动推图-剧情结束确认",
+            "[JumpBack]通用-点击叉叉",
             "工具-自动推图-已进入战斗",
             "[JumpBack]工具-自动推图-有人说话_右下角",
             "[JumpBack]工具-自动推图-点击自动播放",
             "[JumpBack]工具-自动推图-左上角说话",
+            "[JumpBack]工具-自动推图-点击结束事件",
             "[JumpBack]工具-自动推图-尝试结束事件",
             "[JumpBack]工具-自动推图-调查",
+            "[JumpBack]工具-自动推图-骰子失败下一步",
             "[JumpBack]工具-自动推图-点击丢骰子",
             "工具-自动推图-已进入故事讲述",
             "[JumpBack]通用-点击屏幕",
@@ -149,11 +152,12 @@
             "type": "TemplateMatch",
             "param": {
                 "roi": [
-                    483,
-                    146,
-                    66,
-                    65
+                    150,
+                    120,
+                    1000,
+                    350
                 ],
+                "threshold": 0.8,
                 "template": [
                     "单线程工具/自动推图/左上角说话.png"
                 ]
@@ -169,7 +173,8 @@
                     202
                 ]
             }
-        }
+        },
+        "post_delay": 300
     },
     "工具-自动推图-剧情结束确认": {
         "recognition": {
@@ -333,6 +338,9 @@
                     1280,
                     107
                 ],
+                "method": 10001,
+                "order_by": "Score",
+                "threshold": 0.75,
                 "template": [
                     "单线程工具/自动推图/特殊事件/结束事件.png"
                 ]
@@ -349,10 +357,7 @@
                 ]
             }
         },
-        "next": [
-            "工具-自动推图-点击结束事件",
-            "工具-自动推图-尝试结束事件"
-        ]
+        "post_delay": 500
     },
     "工具-自动推图-点击结束事件": {
         "recognition": {
@@ -381,6 +386,65 @@
             }
         }
     },
+    "工具-自动推图-骰子失败下一步": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    620,
+                    600,
+                    130,
+                    95
+                ],
+                "template": [
+                    "日常/出击/选角色/道中/事件/骰子/下一步.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target_offset": [
+                    60,
+                    0,
+                    150,
+                    20
+                ]
+            }
+        },
+        "post_delay": 600
+    },
+    "工具-自动推图-入口-骰子下一步": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    620,
+                    600,
+                    130,
+                    95
+                ],
+                "template": [
+                    "日常/出击/选角色/道中/事件/骰子/下一步.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target_offset": [
+                    60,
+                    0,
+                    150,
+                    20
+                ]
+            }
+        },
+        "post_delay": 600,
+        "next": [
+            "工具-自动推图-剧情事件循环"
+        ]
+    },
     "工具-自动推图-点击丢骰子": {
         "recognition": {
             "type": "TemplateMatch",
@@ -403,6 +467,128 @@
             "param": {}
         },
         "repeat": 5,
-        "repeat_delay": 150
+        "repeat_delay": 250,
+        "post_delay": 800
+    },
+    "工具-自动推图-入口-事件选择": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    0,
+                    613,
+                    1280,
+                    107
+                ],
+                "method": 10001,
+                "order_by": "Score",
+                "threshold": 0.75,
+                "template": [
+                    "单线程工具/自动推图/特殊事件/结束事件.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target_offset": [
+                    0,
+                    -35,
+                    1,
+                    1
+                ]
+            }
+        },
+        "post_delay": 500,
+        "next": [
+            "[JumpBack]工具-自动推图-点击结束事件",
+            "[JumpBack]工具-自动推图-骰子失败下一步",
+            "[JumpBack]工具-自动推图-点击丢骰子",
+            "工具-自动推图-剧情事件循环"
+        ]
+    },
+    "工具-自动推图-入口-丢骰子": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "green_mask": true,
+                "roi": [
+                    493,
+                    178,
+                    327,
+                    314
+                ],
+                "template": [
+                    "日常/出击/选角色/道中/事件/骰子/已进入骰子界面.png",
+                    "日常/出击/选角色/道中/事件/骰子/赢了.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {}
+        },
+        "repeat": 5,
+        "repeat_delay": 250,
+        "post_delay": 800,
+        "next": [
+            "工具-自动推图-剧情事件循环"
+        ]
+    },
+    "工具-自动推图-入口-剧情对话": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [
+                    150,
+                    120,
+                    1000,
+                    350
+                ],
+                "threshold": 0.8,
+                "template": [
+                    "单线程工具/自动推图/左上角说话.png"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [
+                    539,
+                    347,
+                    555,
+                    202
+                ]
+            }
+        },
+        "post_delay": 300,
+        "next": [
+            "工具-自动推图-剧情事件循环"
+        ]
+    },
+    "工具-自动推图-剧情事件循环": {
+        "action": "DoNothing",
+        "next": [
+            "工具-自动推图-关卡已结束",
+            "工具-自动推图-总任务层",
+            "工具-自动推图-跳过确认",
+            "工具-自动推图-点击跳过按钮",
+            "[JumpBack]工具-自动推图-分支选择",
+            "工具-自动推图-剧情结束确认",
+            "[JumpBack]通用-点击叉叉",
+            "工具-自动推图-已进入战斗",
+            "[JumpBack]工具-自动推图-有人说话_右下角",
+            "[JumpBack]工具-自动推图-点击自动播放",
+            "[JumpBack]工具-自动推图-左上角说话",
+            "[JumpBack]工具-自动推图-点击结束事件",
+            "[JumpBack]工具-自动推图-尝试结束事件",
+            "[JumpBack]工具-自动推图-调查",
+            "[JumpBack]工具-自动推图-骰子失败下一步",
+            "[JumpBack]工具-自动推图-点击丢骰子",
+            "工具-自动推图-已进入故事讲述",
+            "[JumpBack]通用-点击屏幕",
+            "[JumpBack]空任务"
+        ]
     }
 }
