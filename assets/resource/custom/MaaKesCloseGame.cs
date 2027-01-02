@@ -32,6 +32,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
 
     public bool Run<T>(T context, in RunArgs args, in RunResults results) where T : IMaaContext
     {
+        bool gameWindowClosed = false;
         try
         {
             bool closeLauncher = false;
@@ -48,7 +49,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
 
             CloseLogWindow.Reset();
             Log("开始关闭游戏（closeLauncher=" + closeLauncher + "，launcher=" + launcher + "）");
-            bool gameClosed = CloseGameGracefully();
+            bool gameClosed = CloseGameGracefully(out gameWindowClosed);
             if (!gameClosed)
             {
                 Log("关闭游戏失败：游戏窗口在 " + GameCloseWaitSeconds + " 秒内未退出");
@@ -87,7 +88,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
         finally
         {
             CloseLogWindow.Finish();
-            PauseLiveViewForTaskCompletion();
+            PauseLiveViewForTaskCompletion(gameWindowClosed);
         }
     }
 
@@ -231,9 +232,13 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
     }
 
     // MFAAvalonia 在任务正常结束、断开连接后，LiveView 的定时器还会补记一条“截图超时，已断开连接”
-    // （所有任务都有，不是关闭动作失败）。不改 MFA 程序的前提下：在关闭动作即将返回时暂停本配置的
-    // LiveView 定时器，等整轮任务收尾（IsTaskRunActive 变 false）再恢复，避免断连瞬间的在途截图触发误报。
-    private static void PauseLiveViewForTaskCompletion()
+    // （所有任务都有，不是关闭动作失败）。不改 MFA 程序的前提下，在关闭动作即将返回时让实时画面停下：
+    // - v2.17.1 之前用 ViewModel.PauseLiveView/ResumeLiveView；
+    // - v2.17.1 起旧方法已删除，LiveView 的轮询条件是 ViewModel.IsConnected。此时调用公开的
+    //   SetConnected(false) 即可让轮询进入空闲。不能停掉新的 LiveViewScheduler：连接恢复时
+    //   MFA 只会把 IsConnected 置回 true，并不会重新启用被停掉的定时器。原定时器保留，下次
+    //   SetConnected(true) 后实时画面自动恢复。
+    private static void PauseLiveViewForTaskCompletion(bool gameWindowClosed)
     {
         try
         {
@@ -251,63 +256,78 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
                 return;
             MethodInfo pause = viewModel.GetType().GetMethod("PauseLiveView", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
             MethodInfo resume = viewModel.GetType().GetMethod("ResumeLiveView", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-            if (pause == null || resume == null)
-                return;
-            pause.Invoke(viewModel, null);
-
-            var resumer = new Thread(() =>
+            if (pause != null && resume != null)
             {
-                try
+                pause.Invoke(viewModel, null);
+
+                var resumer = new Thread(() =>
                 {
-                    PropertyInfo activeProperty = processor.GetType().GetProperty("IsTaskRunActive", BindingFlags.Public | BindingFlags.Instance);
-                    Stopwatch clock = Stopwatch.StartNew();
-                    // 正常情况任务结束后一两秒内 IsTaskRunActive 变 false；上限 15 秒是
-                    // 防止「关闭游戏」不是队列最后一个任务时长时间没有实时画面。
-                    while (clock.ElapsedMilliseconds < 15000)
-                    {
-                        Thread.Sleep(100);
-                        if (activeProperty == null || !(activeProperty.GetValue(processor, null) is bool active) || !active)
-                            break;
-                    }
-                    Thread.Sleep(400); // 等 MFA 的 Stop/断连日志走完再恢复实时画面
-                    bool? onActiveTab = IsViewModelOnActiveTab(viewModel);
-                    if (onActiveTab == false)
-                        return; // 用户已切到其它配置页，不能把旧配置的 LiveView 再启动
-                    if (onActiveTab == null)
-                    {
-                        // 旧版 MFA 没有 Instances.InstanceTabBarViewModel 时才退回 Current 判断。
-                        object latestManager = FindProcessorManager();
-                        PropertyInfo latestCurrentProperty = latestManager == null ? null : latestManager.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
-                        object latestCurrent = latestCurrentProperty == null ? null : latestCurrentProperty.GetValue(latestManager, null);
-                        if (!ReferenceEquals(latestCurrent, processor))
-                            return;
-                    }
-                    // 清掉停止任务期间可能累积的「截图失败待记录」标记，避免恢复后补报旧错误。
                     try
                     {
-                        MethodInfo reset = processor.GetType().GetMethod("ResetScreencapFailureLogFlags", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                        reset?.Invoke(processor, null);
+                        PropertyInfo activeProperty = processor.GetType().GetProperty("IsTaskRunActive", BindingFlags.Public | BindingFlags.Instance);
+                        Stopwatch clock = Stopwatch.StartNew();
+                        // 正常情况任务结束后一两秒内 IsTaskRunActive 变 false；上限 15 秒是
+                        // 防止「关闭游戏」不是队列最后一个任务时长时间没有实时画面。
+                        while (clock.ElapsedMilliseconds < 15000)
+                        {
+                            Thread.Sleep(100);
+                            if (activeProperty == null || !(activeProperty.GetValue(processor, null) is bool active) || !active)
+                                break;
+                        }
+                        Thread.Sleep(400); // 等 MFA 的 Stop/断连日志走完再恢复实时画面
+                        bool? onActiveTab = IsViewModelOnActiveTab(viewModel);
+                        if (onActiveTab == false)
+                            return; // 用户已切到其它配置页，不能把旧配置的 LiveView 再启动
+                        if (onActiveTab == null)
+                        {
+                            // 旧版 MFA 没有 Instances.InstanceTabBarViewModel 时才退回 Current 判断。
+                            object latestManager = FindProcessorManager();
+                            PropertyInfo latestCurrentProperty = latestManager == null ? null : latestManager.GetType().GetProperty("Current", BindingFlags.Public | BindingFlags.Instance);
+                            object latestCurrent = latestCurrentProperty == null ? null : latestCurrentProperty.GetValue(latestManager, null);
+                            if (!ReferenceEquals(latestCurrent, processor))
+                                return;
+                        }
+                        // 清掉停止任务期间可能累积的「截图失败待记录」标记，避免恢复后补报旧错误。
+                        try
+                        {
+                            MethodInfo reset = processor.GetType().GetMethod("ResetScreencapFailureLogFlags", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                            reset?.Invoke(processor, null);
+                        }
+                        catch
+                        {
+                        }
+                        resume.Invoke(viewModel, null);
                     }
                     catch
                     {
                     }
-                    resume.Invoke(viewModel, null);
-                }
-                catch
-                {
-                }
-            });
-            resumer.IsBackground = true;
-            resumer.Name = "MaaKesLiveViewResume";
-            resumer.Start();
+                });
+                resumer.IsBackground = true;
+                resumer.Name = "MaaKesLiveViewResume";
+                resumer.Start();
+                return;
+            }
+
+            // 新版 MFA：只有本次确实关闭了游戏窗口（控制器即将失效）才标记未连接；
+            // 没找到游戏窗口的跳过路径不能把仍正常的实时画面停掉。
+            if (!gameWindowClosed)
+                return;
+            Type viewModelType = viewModel.GetType();
+            if (viewModelType.GetField("_liveViewScheduler", BindingFlags.Instance | BindingFlags.NonPublic) == null)
+                return;
+            MethodInfo setConnected = viewModelType.GetMethod("SetConnected", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(bool) }, null);
+            if (setConnected == null)
+                return;
+            setConnected.Invoke(viewModel, new object[] { false });
         }
         catch
         {
         }
     }
 
-    private static bool CloseGameGracefully()
+    private static bool CloseGameGracefully(out bool windowClosed)
     {
+        windowClosed = false;
         List<IntPtr> windows = FindGameWindows();
         if (windows.Count == 0)
         {
@@ -327,6 +347,7 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
             if (FindGameWindows().Count == 0)
             {
                 Log("确认游戏窗口已关闭");
+                windowClosed = true;
                 return true;
             }
             if ((i + 1) % 10 == 0)
@@ -459,6 +480,11 @@ public sealed class MaaKesCloseGame : IMaaCustomAction
                 KillProcess(pid, log);
             foreach (int pid in FindProcessIds(processNames))
                 KillProcess(pid, log);
+
+            // Process.Kill 返回时进程可能还留在系统进程表里，稍等它真正消失再下结论。
+            Stopwatch exitWait = Stopwatch.StartNew();
+            while (FindProcessIds(processNames).Count > 0 && exitWait.ElapsedMilliseconds < 5000)
+                Thread.Sleep(100);
 
             if (FindProcessIds(processNames).Count == 0)
                 log("确认 WeGame 已结束");
